@@ -1,0 +1,5084 @@
+=== FILE: .gitignore ===
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+=== FILE: README.txt ===
+XENO VIDEO STUDIO - source (Phase 1 to Phase 5 (PiP follows separately))
+Native Android, Kotlin, Jetpack Compose, Media3.
+Build: GitHub Actions -> "Build APK" workflow (or: gradle assembleDebug).
+Upload this zip to the repo root as xeno.zip; the workflow unpacks it.
+=== FILE: app/build.gradle.kts ===
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
+}
+
+android {
+    namespace = "com.xeno.videostudio"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.xeno.videostudio"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    buildFeatures {
+        compose = true
+    }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.navigation:navigation-compose:2.8.5")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.core:core-ktx:1.15.0")
+
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    ksp("androidx.room:room-compiler:2.6.1")
+
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-video:2.7.0")
+
+    val media3 = "1.5.1"
+    implementation("androidx.media3:media3-common:$media3")
+    implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-ui:$media3")
+    implementation("androidx.media3:media3-transformer:$media3")
+    implementation("androidx.media3:media3-effect:$media3")
+    implementation("com.google.guava:guava:33.3.1-android")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}
+=== FILE: build.gradle.kts ===
+plugins {
+    id("com.android.application") version "8.7.3" apply false
+    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
+    id("com.google.devtools.ksp") version "2.0.21-1.0.28" apply false
+}
+=== FILE: gradle.properties ===
+org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+android.useAndroidX=true
+android.nonTransitiveRClass=true
+kotlin.code.style=official
+=== FILE: settings.gradle.kts ===
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "XenoVideoStudio"
+include(":app")
+=== FILE: app/src/main/AndroidManifest.xml ===
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <application
+        android:name=".XenoApp"
+        android:label="XENO VIDEO STUDIO"
+        android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+=== FILE: app/src/main/java/com/xeno/videostudio/MainActivity.kt ===
+package com.xeno.videostudio
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.xeno.videostudio.core.ui.XenoTheme
+import com.xeno.videostudio.feature.editor.EditorScreen
+import com.xeno.videostudio.feature.home.HomeScreen
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            XenoTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    val nav = rememberNavController()
+                    NavHost(navController = nav, startDestination = "home") {
+                        composable("home") {
+                            HomeScreen(onOpen = { id -> nav.navigate("editor/$id") })
+                        }
+                        composable(
+                            route = "editor/{id}",
+                            arguments = listOf(navArgument("id") { type = NavType.StringType })
+                        ) { entry ->
+                            EditorScreen(
+                                projectId = entry.arguments?.getString("id") ?: "",
+                                onBack = { nav.popBackStack() }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/XenoApp.kt ===
+package com.xeno.videostudio
+
+import android.app.Application
+import androidx.room.Room
+import com.xeno.videostudio.core.database.ProjectRepository
+import com.xeno.videostudio.core.database.XenoDatabase
+
+class XenoApp : Application() {
+
+    private val database: XenoDatabase by lazy {
+        Room.databaseBuilder(this, XenoDatabase::class.java, "xeno.db").build()
+    }
+
+    val projectRepository: ProjectRepository by lazy {
+        ProjectRepository(database.projectDao())
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/database/ProjectDao.kt ===
+package com.xeno.videostudio.core.database
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ProjectDao {
+
+    @Query("SELECT * FROM projects ORDER BY updatedAt DESC")
+    fun observeAll(): Flow<List<ProjectEntity>>
+
+    @Query("SELECT * FROM projects WHERE id = :id")
+    suspend fun getById(id: String): ProjectEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(project: ProjectEntity)
+
+    @Query("UPDATE projects SET name = :name, updatedAt = :now WHERE id = :id")
+    suspend fun rename(id: String, name: String, now: Long)
+
+    @Query("DELETE FROM projects WHERE id = :id")
+    suspend fun delete(id: String)
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/database/ProjectEntity.kt ===
+package com.xeno.videostudio.core.database
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "projects")
+data class ProjectEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val durationMs: Long = 0L,
+    val canvasRatio: String = "16:9",
+    val thumbnailUri: String? = null,
+    val timelineJson: String = "{}"
+)
+=== FILE: app/src/main/java/com/xeno/videostudio/core/database/ProjectRepository.kt ===
+package com.xeno.videostudio.core.database
+
+import kotlinx.coroutines.flow.Flow
+import java.util.UUID
+
+class ProjectRepository(private val dao: ProjectDao) {
+
+    val projects: Flow<List<ProjectEntity>> = dao.observeAll()
+
+    suspend fun create(name: String): ProjectEntity {
+        val now = System.currentTimeMillis()
+        val project = ProjectEntity(
+            id = UUID.randomUUID().toString(),
+            name = name.trim().ifBlank { "Untitled" },
+            createdAt = now,
+            updatedAt = now
+        )
+        dao.upsert(project)
+        return project
+    }
+
+    suspend fun get(id: String): ProjectEntity? = dao.getById(id)
+
+    suspend fun save(project: ProjectEntity) {
+        dao.upsert(project.copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun rename(id: String, name: String) {
+        val clean = name.trim()
+        if (clean.isNotEmpty()) dao.rename(id, clean, System.currentTimeMillis())
+    }
+
+    suspend fun duplicate(id: String): ProjectEntity? {
+        val source = dao.getById(id) ?: return null
+        val now = System.currentTimeMillis()
+        val copy = source.copy(
+            id = UUID.randomUUID().toString(),
+            name = source.name + " (copy)",
+            createdAt = now,
+            updatedAt = now
+        )
+        dao.upsert(copy)
+        return copy
+    }
+
+    suspend fun delete(id: String) = dao.delete(id)
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/database/XenoDatabase.kt ===
+package com.xeno.videostudio.core.database
+
+import androidx.room.Database
+import androidx.room.RoomDatabase
+
+@Database(
+    entities = [ProjectEntity::class],
+    version = 1,
+    exportSchema = false
+)
+abstract class XenoDatabase : RoomDatabase() {
+    abstract fun projectDao(): ProjectDao
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/export/ExportState.kt ===
+package com.xeno.videostudio.core.export
+
+sealed interface ExportState {
+    data object Idle : ExportState
+    data class Running(val progress: Int) : ExportState
+    data class Done(val where: String) : ExportState
+    data class Failed(val reason: String) : ExportState
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/export/SilenceWav.kt ===
+package com.xeno.videostudio.core.export
+
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+// Writes a silent mono 16-bit PCM WAV file; used to fill gaps before audio clips on export.
+object SilenceWav {
+
+    const val SAMPLE_RATE = 16_000
+    const val HEADER_BYTES = 44L
+
+    fun dataBytes(durationMs: Long): Long = (durationMs * SAMPLE_RATE / 1000) * 2
+
+    fun write(file: File, durationMs: Long) {
+        val data = dataBytes(durationMs)
+        val header = ByteBuffer.allocate(HEADER_BYTES.toInt()).order(ByteOrder.LITTLE_ENDIAN)
+        header.put("RIFF".toByteArray())
+        header.putInt((36 + data).toInt())
+        header.put("WAVE".toByteArray())
+        header.put("fmt ".toByteArray())
+        header.putInt(16)
+        header.putShort(1)
+        header.putShort(1)
+        header.putInt(SAMPLE_RATE)
+        header.putInt(SAMPLE_RATE * 2)
+        header.putShort(2)
+        header.putShort(16)
+        header.put("data".toByteArray())
+        header.putInt(data.toInt())
+        file.outputStream().buffered().use { out ->
+            out.write(header.array())
+            val chunk = ByteArray(8192)
+            var left = data
+            while (left > 0) {
+                val n = minOf(left, chunk.size.toLong()).toInt()
+                out.write(chunk, 0, n)
+                left -= n
+            }
+        }
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/export/VideoExporter.kt ===
+package com.xeno.videostudio.core.export
+
+import android.content.ContentValues
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.media3.common.Effect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.Presentation
+import androidx.media3.effect.SpeedChangeEffect
+import androidx.media3.effect.TextureOverlay
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import com.google.common.collect.ImmutableList
+import com.xeno.videostudio.core.rendering.ClipEffects
+import com.xeno.videostudio.core.rendering.ClipOverlay
+import com.xeno.videostudio.core.rendering.VignetteOverlay
+import com.xeno.videostudio.core.rendering.OverlayRenderer
+import com.xeno.videostudio.core.timeline.CanvasMath
+import com.xeno.videostudio.core.timeline.KIND_AUDIO
+import com.xeno.videostudio.core.timeline.TimelineClip
+import com.xeno.videostudio.core.timeline.TimelineState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+
+class VideoExporter(private val context: Context) {
+
+    private val _state = MutableStateFlow<ExportState>(ExportState.Idle)
+    val state: StateFlow<ExportState> = _state.asStateFlow()
+
+    private var transformer: Transformer? = null
+    private var startJob: Job? = null
+    private var progressJob: Job? = null
+    private var tempFile: File? = null
+
+    fun start(
+        scope: CoroutineScope,
+        timeline: TimelineState,
+        shortSide: Int,
+        projectName: String
+    ) {
+        if (_state.value is ExportState.Running) return
+        val clips = timeline.tracks.first().clips
+        if (clips.isEmpty()) {
+            _state.value = ExportState.Failed("Nothing to export. Import a video first.")
+            return
+        }
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+
+        val totalMs = clips.sumOf { it.durationMs }
+        val totalSec = totalMs / 1000
+        val needBytes = (totalSec * 2L + 50L) * 1024L * 1024L
+        if (dir.usableSpace < needBytes) {
+            _state.value = ExportState.Failed(
+                "Not enough free storage. About ${needBytes / (1024 * 1024)} MB is needed."
+            )
+            return
+        }
+
+        _state.value = ExportState.Running(0)
+        startJob = scope.launch {
+            try {
+                val (w, h) = CanvasMath.outputSize(CanvasMath.ratio(timeline), shortSide)
+                val audio = withContext(Dispatchers.IO) { buildAudioSequences(timeline, dir, totalMs) }
+                val overlays = withContext(Dispatchers.IO) { buildOverlays(timeline, w, h, totalMs) }
+                begin(scope, clips, audio, overlays, w, h, dir, projectName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: OutOfMemoryError) {
+                fail("Not enough memory for the overlays. Try a lower resolution or fewer overlays.")
+            } catch (e: Exception) {
+                fail(e.message ?: "Could not start export.")
+            }
+        }
+    }
+
+    fun cancel() {
+        startJob?.cancel()
+        progressJob?.cancel()
+        transformer?.cancel()
+        transformer = null
+        tempFile?.delete()
+        tempFile = null
+        cleanTemps()
+        _state.value = ExportState.Idle
+    }
+
+    fun reset() {
+        if (_state.value !is ExportState.Running) _state.value = ExportState.Idle
+    }
+
+    private fun begin(
+        scope: CoroutineScope,
+        clips: List<TimelineClip>,
+        audioSequences: List<EditedMediaItemSequence>,
+        overlays: List<TextureOverlay>,
+        width: Int,
+        height: Int,
+        dir: File,
+        projectName: String
+    ) {
+        val items = clips.mapIndexed { i, c ->
+            val mediaItem = MediaItem.Builder()
+                .setUri(c.uri)
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(c.inMs)
+                        .setEndPositionMs(c.outMs)
+                        .build()
+                )
+                .build()
+            val videoFx = ClipEffects.videoEffects(c, clips.getOrNull(i + 1)).toMutableList()
+            if (c.speed != 1f) videoFx.add(0, SpeedChangeEffect(c.speed))
+            EditedMediaItem.Builder(mediaItem)
+                .setEffects(Effects(ClipEffects.audioProcessors(c), videoFx))
+                .build()
+        }
+        // Order matters: resize to the canvas first, then draw overlays in canvas coordinates.
+        val compositionEffects = mutableListOf<Effect>(
+            Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT)
+        )
+        if (overlays.isNotEmpty()) compositionEffects.add(OverlayEffect(ImmutableList.copyOf(overlays)))
+
+        val composition = Composition.Builder(
+            listOf(EditedMediaItemSequence(items)) + audioSequences
+        )
+            .setEffects(Effects(emptyList(), compositionEffects))
+            .build()
+
+        val file = File(dir, "xeno_${System.currentTimeMillis()}.mp4")
+        tempFile = file
+        val safeName = projectName.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").trim().ifBlank { "XENO" }
+        val displayName = "${safeName}_${System.currentTimeMillis()}.mp4"
+
+        val t = Transformer.Builder(context)
+            .setVideoMimeType(MimeTypes.VIDEO_H264)
+            .setAudioMimeType(MimeTypes.AUDIO_AAC)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    progressJob?.cancel()
+                    transformer = null
+                    scope.launch(Dispatchers.IO) {
+                        try {
+                            if (!file.exists() || file.length() == 0L) {
+                                throw IOException("The exported file is empty.")
+                            }
+                            val where = saveToGallery(file, displayName)
+                            _state.value = ExportState.Done(where)
+                        } catch (e: Exception) {
+                            _state.value = ExportState.Failed(e.message ?: "Could not save the video.")
+                        } finally {
+                            file.delete()
+                            tempFile = null
+                            cleanTemps()
+                        }
+                    }
+                }
+
+                override fun onError(
+                    composition: Composition,
+                    exportResult: ExportResult,
+                    exportException: ExportException
+                ) {
+                    fail("${exportException.errorCodeName}: ${exportException.message ?: ""}")
+                }
+            })
+            .build()
+
+        transformer = t
+        t.start(composition, file.absolutePath)
+
+        progressJob = scope.launch {
+            val holder = ProgressHolder()
+            while (isActive) {
+                if (t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                    _state.value = ExportState.Running(holder.progress.coerceIn(0, 99))
+                }
+                delay(300)
+            }
+        }
+    }
+
+    // One audio-only sequence per audio track; silent WAV files fill the gaps between clips.
+    private fun buildAudioSequences(
+        timeline: TimelineState,
+        dir: File,
+        totalMs: Long
+    ): List<EditedMediaItemSequence> {
+        val result = mutableListOf<EditedMediaItemSequence>()
+        var gapIndex = 0
+        timeline.tracks.filter { it.kind == KIND_AUDIO }.forEach { track ->
+            val items = mutableListOf<EditedMediaItem>()
+            var cursor = 0L
+            track.clips.sortedBy { it.startMs }.forEach { c ->
+                if (c.startMs >= totalMs) return@forEach
+                val gap = c.startMs - cursor
+                if (gap > 20L) {
+                    val wav = File(dir, "gap_${gapIndex++}.wav")
+                    SilenceWav.write(wav, gap)
+                    items.add(EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(wav))).build())
+                    cursor += gap
+                }
+                val playedMs = minOf(c.durationMs, totalMs - c.startMs)
+                val endSource = minOf(c.outMs, c.inMs + (playedMs * c.speed).toLong())
+                val mediaItem = MediaItem.Builder()
+                    .setUri(c.uri)
+                    .setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(c.inMs)
+                            .setEndPositionMs(endSource)
+                            .build()
+                    )
+                    .build()
+                items.add(
+                    EditedMediaItem.Builder(mediaItem)
+                        .setRemoveVideo(true)
+                        .setEffects(Effects(ClipEffects.audioProcessors(c), emptyList()))
+                        .build()
+                )
+                cursor += playedMs
+            }
+            if (items.isNotEmpty()) result.add(EditedMediaItemSequence(items))
+        }
+        return result
+    }
+
+    private fun buildOverlays(
+        timeline: TimelineState,
+        w: Int,
+        h: Int,
+        totalMs: Long
+    ): List<TextureOverlay> {
+        val result = mutableListOf<TextureOverlay>()
+        val vignetteClips = timeline.tracks.first().clips
+            .filter { it.filter == "vignette" && it.startMs < totalMs }
+        if (vignetteClips.isNotEmpty()) {
+            val bitmap = OverlayRenderer.renderVignette(w, h)
+            vignetteClips.forEach { result.add(VignetteOverlay(it, bitmap)) }
+        }
+        timeline.overlayItems
+            .filter { it.clip.startMs < totalMs }
+            .forEach { item ->
+                val base = OverlayRenderer.baselineScale(item.clip)
+                val bitmap = OverlayRenderer.renderFrame(context, item.clip, item.isImage, w, h, base)
+                result.add(ClipOverlay(item.clip, bitmap, base))
+            }
+        return result
+    }
+
+    private fun cleanTemps() {
+        File(context.cacheDir, "exports").listFiles()?.forEach {
+            if (it.name.startsWith("gap_")) it.delete()
+        }
+    }
+
+    private fun fail(reason: String) {
+        progressJob?.cancel()
+        transformer = null
+        tempFile?.delete()
+        tempFile = null
+        cleanTemps()
+        _state.value = ExportState.Failed(reason)
+    }
+
+    private fun saveToGallery(file: File, displayName: String): String {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(
+                    MediaStore.Video.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_MOVIES + "/XenoVideoStudio"
+                )
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("Could not create the output file.")
+            try {
+                val out = resolver.openOutputStream(uri)
+                    ?: throw IOException("Could not open the output file.")
+                out.use { o -> file.inputStream().use { it.copyTo(o) } }
+                values.clear()
+                values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
+            }
+            return "Movies/XenoVideoStudio/$displayName"
+        }
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+            ?: throw IOException("No storage available.")
+        val dest = File(dir, displayName)
+        file.copyTo(dest, overwrite = true)
+        return dest.absolutePath
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/media/TimelineJson.kt ===
+package com.xeno.videostudio.core.media
+
+import com.xeno.videostudio.core.timeline.KIND_VIDEO
+import com.xeno.videostudio.core.timeline.Keyframe
+import com.xeno.videostudio.core.timeline.MAIN_TRACK_ID
+import com.xeno.videostudio.core.timeline.TimelineClip
+import com.xeno.videostudio.core.timeline.TimelineState
+import com.xeno.videostudio.core.timeline.TimelineTrack
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+data class Clip(
+    val uri: String,
+    val durationMs: Long,
+    val name: String,
+    val inMs: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0
+)
+
+object TimelineJson {
+
+    fun parse(json: String): TimelineState {
+        return try {
+            val root = JSONObject(json)
+            val arr = root.optJSONArray("tracks")
+            if (arr != null) {
+                val tracks = (0 until arr.length()).map { parseTrack(arr.getJSONObject(it)) }
+                if (tracks.isEmpty()) TimelineState() else TimelineState(tracks, root.optString("canvas", ""))
+            } else {
+                migrateV1(root)
+            }
+        } catch (e: Exception) {
+            TimelineState()
+        }
+    }
+
+    fun toJson(state: TimelineState): String {
+        val tracks = JSONArray()
+        state.tracks.forEach { t ->
+            val clips = JSONArray()
+            t.clips.forEach { c ->
+                clips.put(
+                    JSONObject()
+                        .put("id", c.id)
+                        .put("uri", c.uri)
+                        .put("name", c.name)
+                        .put("source", c.sourceDurationMs)
+                        .put("in", c.inMs)
+                        .put("out", c.outMs)
+                        .put("start", c.startMs)
+                        .put("w", c.width)
+                        .put("h", c.height)
+                        .put("rot", c.rotation)
+                        .put("fh", c.flipH)
+                        .put("fv", c.flipV)
+                        .put("spd", c.speed.toDouble())
+                        .put("vol", c.volume.toDouble())
+                        .put("crop", c.cropAspect)
+                        .put("text", c.text)
+                        .put("tcol", c.textColor)
+                        .put("bcol", c.bgColor)
+                        .put("font", c.font)
+                        .put("anim", c.anim)
+                        .put("px", c.posX.toDouble())
+                        .put("py", c.posY.toDouble())
+                        .put("sc", c.scale.toDouble())
+                        .put("opa", c.opacity.toDouble())
+                        .put("sub", c.subtitle)
+                        .put("flt", c.filter)
+                        .put("bri", c.brightness.toDouble())
+                        .put("con", c.contrast.toDouble())
+                        .put("sat", c.saturation.toDouble())
+                        .put("tmp", c.temperature.toDouble())
+                        .put("trn", c.transition)
+                        .put("kf", keyframesToJson(c.keyframes))
+                )
+            }
+            tracks.put(JSONObject().put("id", t.id).put("kind", t.kind).put("clips", clips))
+        }
+        return JSONObject()
+            .put("version", 3)
+            .put("canvas", state.canvasRatio)
+            .put("tracks", tracks)
+            .toString()
+    }
+
+    private fun keyframesToJson(list: List<Keyframe>): JSONArray {
+        val arr = JSONArray()
+        list.forEach { k ->
+            arr.put(
+                JSONObject()
+                    .put("t", k.tMs)
+                    .put("px", k.posX.toDouble())
+                    .put("py", k.posY.toDouble())
+                    .put("sc", k.scale.toDouble())
+                    .put("rot", k.rotation.toDouble())
+                    .put("opa", k.opacity.toDouble())
+            )
+        }
+        return arr
+    }
+
+    private fun parseKeyframes(arr: JSONArray?): List<Keyframe> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            Keyframe(
+                tMs = o.getLong("t"),
+                posX = o.optDouble("px", 0.5).toFloat(),
+                posY = o.optDouble("py", 0.5).toFloat(),
+                scale = o.optDouble("sc", 0.3).toFloat(),
+                rotation = o.optDouble("rot", 0.0).toFloat(),
+                opacity = o.optDouble("opa", 1.0).toFloat()
+            )
+        }
+    }
+
+    private fun parseTrack(o: JSONObject): TimelineTrack {
+        val arr = o.optJSONArray("clips")
+        val clips = if (arr == null) {
+            emptyList()
+        } else {
+            (0 until arr.length()).map { i ->
+                val c = arr.getJSONObject(i)
+                TimelineClip(
+                    id = c.getString("id"),
+                    uri = c.getString("uri"),
+                    name = c.optString("name", "Video"),
+                    sourceDurationMs = c.getLong("source"),
+                    inMs = c.getLong("in"),
+                    outMs = c.getLong("out"),
+                    startMs = c.getLong("start"),
+                    width = c.optInt("w", 0),
+                    height = c.optInt("h", 0),
+                    rotation = c.optInt("rot", 0),
+                    flipH = c.optBoolean("fh", false),
+                    flipV = c.optBoolean("fv", false),
+                    speed = c.optDouble("spd", 1.0).toFloat(),
+                    volume = c.optDouble("vol", 1.0).toFloat(),
+                    cropAspect = c.optString("crop", ""),
+                    text = c.optString("text", ""),
+                    textColor = c.optLong("tcol", 0xFFFFFFFFL),
+                    bgColor = c.optLong("bcol", 0L),
+                    font = c.optString("font", "sans"),
+                    anim = c.optString("anim", "none"),
+                    posX = c.optDouble("px", 0.5).toFloat(),
+                    posY = c.optDouble("py", 0.5).toFloat(),
+                    scale = c.optDouble("sc", 0.3).toFloat(),
+                    opacity = c.optDouble("opa", 1.0).toFloat(),
+                    subtitle = c.optBoolean("sub", false),
+                    filter = c.optString("flt", "none"),
+                    brightness = c.optDouble("bri", 0.0).toFloat(),
+                    contrast = c.optDouble("con", 1.0).toFloat(),
+                    saturation = c.optDouble("sat", 1.0).toFloat(),
+                    temperature = c.optDouble("tmp", 0.0).toFloat(),
+                    transition = c.optString("trn", "none"),
+                    keyframes = parseKeyframes(c.optJSONArray("kf"))
+                )
+            }
+        }
+        return TimelineTrack(o.getString("id"), clips, o.optString("kind", KIND_VIDEO))
+    }
+
+    private fun migrateV1(root: JSONObject): TimelineState {
+        val arr = root.optJSONArray("clips") ?: return TimelineState()
+        var cursor = 0L
+        val clips = mutableListOf<TimelineClip>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val d = o.optLong("durationMs")
+            clips.add(
+                TimelineClip(
+                    id = UUID.randomUUID().toString(),
+                    uri = o.getString("uri"),
+                    name = o.optString("name", "Video"),
+                    sourceDurationMs = d,
+                    inMs = 0L,
+                    outMs = d,
+                    startMs = cursor
+                )
+            )
+            cursor += d
+        }
+        return TimelineState(listOf(TimelineTrack(MAIN_TRACK_ID, clips)))
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/media/VoiceRecorder.kt ===
+package com.xeno.videostudio.core.media
+
+import android.content.Context
+import android.media.MediaRecorder
+import android.os.Build
+import java.io.File
+
+class VoiceRecorder(private val context: Context) {
+
+    private var recorder: MediaRecorder? = null
+    private var file: File? = null
+
+    val isRecording: Boolean get() = recorder != null
+
+    @Suppress("DEPRECATION")
+    private fun newRecorder(): MediaRecorder =
+        if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
+
+    fun start(): Boolean {
+        if (recorder != null) return false
+        val dir = File(context.filesDir, "voice").apply { mkdirs() }
+        val f = File(dir, "voice_${System.currentTimeMillis()}.m4a")
+        val r = newRecorder()
+        return try {
+            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioEncodingBitRate(128_000)
+            r.setAudioSamplingRate(44_100)
+            r.setOutputFile(f.absolutePath)
+            r.prepare()
+            r.start()
+            recorder = r
+            file = f
+            true
+        } catch (e: Exception) {
+            try { r.release() } catch (ignored: Exception) { }
+            f.delete()
+            false
+        }
+    }
+
+    // Returns the recorded file, or null if nothing usable was recorded.
+    fun stop(): File? {
+        val r = recorder ?: return null
+        val f = file
+        recorder = null
+        file = null
+        return try {
+            r.stop()
+            r.release()
+            f
+        } catch (e: Exception) {
+            try { r.release() } catch (ignored: Exception) { }
+            f?.delete()
+            null
+        }
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/rendering/AudioPreview.kt ===
+package com.xeno.videostudio.core.rendering
+
+import android.content.Context
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import com.xeno.videostudio.core.timeline.TimelineClip
+import kotlin.math.abs
+
+// Plays the audio-track clips next to the main preview player. Call from the main thread.
+class AudioPreview(context: Context) {
+
+    private val player = ExoPlayer.Builder(context).build()
+    private var key: String? = null
+
+    fun sync(clips: List<TimelineClip>, positionMs: Long, playing: Boolean) {
+        if (!playing) {
+            pause()
+            return
+        }
+        val clip = clips.firstOrNull { positionMs >= it.startMs && positionMs < it.endMs }
+        if (clip == null) {
+            pause()
+            return
+        }
+        val newKey = "${clip.id}:${clip.uri}:${clip.inMs}:${clip.outMs}"
+        val expected = (positionMs - clip.startMs).coerceAtLeast(0L)
+        if (newKey != key) {
+            key = newKey
+            player.setMediaItem(
+                MediaItem.Builder()
+                    .setUri(clip.uri)
+                    .setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(clip.inMs)
+                            .setEndPositionMs(clip.outMs)
+                            .build()
+                    )
+                    .build()
+            )
+            player.prepare()
+            player.seekTo(expected)
+        } else if (abs(player.currentPosition - expected) > 400L) {
+            player.seekTo(expected)
+        }
+        player.volume = clip.volume.coerceIn(0f, 1f)
+        if (!player.isPlaying) player.play()
+    }
+
+    fun pause() {
+        player.pause()
+    }
+
+    fun release() {
+        player.release()
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/rendering/ClipEffects.kt ===
+package com.xeno.videostudio.core.rendering
+
+import androidx.media3.common.Effect
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.SonicAudioProcessor
+import androidx.media3.effect.Crop
+import androidx.media3.effect.GaussianBlur
+import androidx.media3.effect.ScaleAndRotateTransformation
+import com.xeno.videostudio.core.timeline.CropMath
+import com.xeno.videostudio.core.timeline.TimelineClip
+
+object ClipEffects {
+
+    const val TRANSITION_MS = 500L
+
+    val FILTERS = listOf(
+        "none" to "None",
+        "bw" to "B&W",
+        "vintage" to "Vintage",
+        "warm" to "Warm",
+        "cool" to "Cool",
+        "blur" to "Blur",
+        "vignette" to "Vignette"
+    )
+
+    val TRANSITIONS = listOf(
+        "none" to "None",
+        "fade" to "Fade (black)",
+        "dipwhite" to "Fade (white)",
+        "slide" to "Slide",
+        "zoom" to "Zoom"
+    )
+
+    // `next` is the following clip on the main track (its transition may fade this clip out).
+    fun videoEffects(c: TimelineClip, next: TimelineClip? = null): List<Effect> {
+        val list = mutableListOf<Effect>()
+        CropMath.bounds(c.width, c.height, c.cropAspect)?.let { b ->
+            list.add(
+                Crop(
+                    b.left.toFloat(),
+                    b.right.toFloat(),
+                    b.bottom.toFloat(),
+                    b.top.toFloat()
+                )
+            )
+        }
+        if (c.rotation != 0 || c.flipH || c.flipV) {
+            list.add(
+                ScaleAndRotateTransformation.Builder()
+                    .setScale(if (c.flipH) -1f else 1f, if (c.flipV) -1f else 1f)
+                    // The app rotates clockwise; Media3 rotates counter-clockwise.
+                    .setRotationDegrees(-c.rotation.toFloat())
+                    .build()
+            )
+        }
+        ColorMath.matrix(c)?.let { list.add(StaticColorEffect(it)) }
+        if (c.filter == "blur") list.add(GaussianBlur(12f))
+
+        val transUs = minOf(TRANSITION_MS, c.durationMs / 2) * 1000L
+        val totalUs = c.durationMs * 1000L
+        if (transUs > 0L) {
+            when (c.transition) {
+                "fade" -> list.add(FadeEffect(0f, transUs, 0L, totalUs))
+                "dipwhite" -> list.add(FadeEffect(1f, transUs, 0L, totalUs))
+                "slide" -> list.add(SlideInEffect(transUs))
+                "zoom" -> {
+                    list.add(ZoomInEffect(transUs))
+                    list.add(FadeEffect(0f, transUs, 0L, totalUs))
+                }
+            }
+            when (next?.transition) {
+                "fade" -> list.add(FadeEffect(0f, 0L, transUs, totalUs))
+                "dipwhite" -> list.add(FadeEffect(1f, 0L, transUs, totalUs))
+            }
+        }
+        return list
+    }
+
+    // Fresh processors every call: they hold state and must not be shared between exports.
+    fun audioProcessors(c: TimelineClip): List<AudioProcessor> {
+        val list = mutableListOf<AudioProcessor>()
+        if (c.speed != 1f) {
+            list.add(SonicAudioProcessor().apply { setSpeed(c.speed) })
+        }
+        if (c.volume != 1f) {
+            val mixer = ChannelMixingAudioProcessor()
+            for (channels in 1..2) {
+                mixer.putChannelMixingMatrix(
+                    ChannelMixingMatrix.create(channels, channels).scaleBy(c.volume)
+                )
+            }
+            list.add(mixer)
+        }
+        return list
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/rendering/ClipOverlay.kt ===
+package com.xeno.videostudio.core.rendering
+
+import android.graphics.Bitmap
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.OverlaySettings
+import com.xeno.videostudio.core.timeline.TimelineClip
+
+// Export-side overlay: a full-frame bitmap with the content at its centre. Position, size ratio,
+// rotation, opacity and the in-animation are applied per frame, and only while the clip is visible.
+class ClipOverlay(
+    private val clip: TimelineClip,
+    private val bitmap: Bitmap,
+    private val baseline: Float
+) : BitmapOverlay() {
+
+    override fun getBitmap(presentationTimeUs: Long): Bitmap = bitmap
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        val a = OverlayAnim.at(clip, presentationTimeUs / 1000)
+        val builder = OverlaySettings.Builder()
+        if (a == null) return builder.setAlphaScale(0f).build()
+        val ratio = if (baseline > 0f) a.size / baseline else 1f
+        val s = a.scale * ratio
+        return builder
+            .setOverlayFrameAnchor(0f, 0f)
+            .setBackgroundFrameAnchor(a.posX * 2f - 1f, 1f - (a.posY + a.dy) * 2f)
+            .setScale(s, s)
+            .setRotationDegrees(-a.rotation)
+            .setAlphaScale(a.alpha)
+            .build()
+    }
+}
+
+// Export-side vignette: one canvas-sized gradient, shown while the clip is playing.
+class VignetteOverlay(
+    private val clip: TimelineClip,
+    private val bitmap: Bitmap
+) : BitmapOverlay() {
+
+    override fun getBitmap(presentationTimeUs: Long): Bitmap = bitmap
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        val t = presentationTimeUs / 1000
+        val builder = OverlaySettings.Builder()
+        if (t < clip.startMs || t >= clip.endMs) builder.setAlphaScale(0f)
+        return builder.build()
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/rendering/ColorMath.kt ===
+package com.xeno.videostudio.core.rendering
+
+import com.xeno.videostudio.core.timeline.TimelineClip
+import kotlin.math.abs
+
+// Builds one 4x4 colour matrix (column-major, as OpenGL wants it) from a clip's filter and adjustments.
+object ColorMath {
+
+    private fun identity(): Array<FloatArray> =
+        Array(4) { i -> FloatArray(4) { j -> if (i == j) 1f else 0f } }
+
+    private fun mul(a: Array<FloatArray>, b: Array<FloatArray>): Array<FloatArray> =
+        Array(4) { i ->
+            FloatArray(4) { j ->
+                var sum = 0f
+                for (k in 0 until 4) sum += a[i][k] * b[k][j]
+                sum
+            }
+        }
+
+    private fun diag(r: Float, g: Float, b: Float): Array<FloatArray> = identity().also {
+        it[0][0] = r
+        it[1][1] = g
+        it[2][2] = b
+    }
+
+    private fun translate(t: Float): Array<FloatArray> = identity().also {
+        it[0][3] = t
+        it[1][3] = t
+        it[2][3] = t
+    }
+
+    private fun saturation(s: Float): Array<FloatArray> {
+        val lr = 0.2126f
+        val lg = 0.7152f
+        val lb = 0.0722f
+        val m = identity()
+        val rows = arrayOf(
+            floatArrayOf(lr * (1 - s) + s, lg * (1 - s), lb * (1 - s)),
+            floatArrayOf(lr * (1 - s), lg * (1 - s) + s, lb * (1 - s)),
+            floatArrayOf(lr * (1 - s), lg * (1 - s), lb * (1 - s) + s)
+        )
+        for (i in 0 until 3) for (j in 0 until 3) m[i][j] = rows[i][j]
+        return m
+    }
+
+    private fun contrast(k: Float): Array<FloatArray> = diag(k, k, k).also {
+        val offset = 0.5f * (1 - k)
+        it[0][3] = offset
+        it[1][3] = offset
+        it[2][3] = offset
+    }
+
+    private fun sepia(): Array<FloatArray> {
+        val sep = arrayOf(
+            floatArrayOf(0.393f, 0.769f, 0.189f),
+            floatArrayOf(0.349f, 0.686f, 0.168f),
+            floatArrayOf(0.272f, 0.534f, 0.131f)
+        )
+        val m = identity()
+        val mix = 0.75f
+        for (i in 0 until 3) for (j in 0 until 3) {
+            m[i][j] = mix * sep[i][j] + (1 - mix) * (if (i == j) 1f else 0f)
+        }
+        return m
+    }
+
+    private fun isIdentity(m: Array<FloatArray>): Boolean {
+        for (i in 0 until 4) for (j in 0 until 4) {
+            val want = if (i == j) 1f else 0f
+            if (abs(m[i][j] - want) > 0.0001f) return false
+        }
+        return true
+    }
+
+    private fun columnMajor(m: Array<FloatArray>): FloatArray {
+        val out = FloatArray(16)
+        for (i in 0 until 4) for (j in 0 until 4) out[j * 4 + i] = m[i][j]
+        return out
+    }
+
+    // null = no colour change at all.
+    fun matrix(c: TimelineClip): FloatArray? {
+        var m = identity()
+        when (c.filter) {
+            "bw" -> m = mul(saturation(0f), m)
+            "vintage" -> m = mul(sepia(), m)
+            "warm" -> m = mul(diag(1.12f, 1f, 0.88f), m)
+            "cool" -> m = mul(diag(0.88f, 1f, 1.12f), m)
+        }
+        if (c.saturation != 1f) m = mul(saturation(c.saturation), m)
+        if (c.contrast != 1f) m = mul(contrast(c.contrast), m)
+        if (c.temperature != 0f) {
+            m = mul(diag(1f + 0.15f * c.temperature, 1f, 1f - 0.15f * c.temperature), m)
+        }
+        if (c.brightness != 0f) m = mul(translate(c.brightness * 0.3f), m)
+        return if (isIdentity(m)) null else columnMajor(m)
+    }
+
+    // k = 1: picture unchanged, k = 0: fully the fade colour (0 = black, 1 = white).
+    fun fadeMatrix(k: Float, color: Float): FloatArray {
+        val m = identity()
+        m[0][0] = k
+        m[1][1] = k
+        m[2][2] = k
+        val t = color * (1 - k)
+        m[0][3] = t
+        m[1][3] = t
+        m[2][3] = t
+        return columnMajor(m)
+    }
+
+    fun apply(matrix: FloatArray, r: Float, g: Float, b: Float): FloatArray =
+        FloatArray(3) { i -> matrix[i] * r + matrix[4 + i] * g + matrix[8 + i] * b + matrix[12 + i] }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/rendering/OverlayAnim.kt ===
+package com.xeno.videostudio.core.rendering
+
+import com.xeno.videostudio.core.timeline.KeyframeMath
+import com.xeno.videostudio.core.timeline.TimelineClip
+
+// Everything the preview and the export need to know about an overlay at one moment.
+// alpha already includes the clip opacity; dy is a downward shift (fraction of canvas height);
+// scale is the animation multiplier; size is the keyframed size (text: font height, image: width).
+data class AnimState(
+    val alpha: Float,
+    val scale: Float,
+    val dy: Float,
+    val posX: Float,
+    val posY: Float,
+    val size: Float,
+    val rotation: Float
+)
+
+// One definition used by both the preview and the export.
+object OverlayAnim {
+
+    const val IN_MS = 400L
+    val NAMES = listOf("none", "fade", "pop", "slide")
+
+    // Returns null when the overlay is not visible at this time.
+    fun at(clip: TimelineClip, tMs: Long): AnimState? {
+        if (tMs < clip.startMs || tMs >= clip.endMs) return null
+        val elapsed = (tMs - clip.startMs).toFloat()
+        val inP = (elapsed / IN_MS).coerceIn(0f, 1f)
+        var alpha = 1f
+        var scale = 1f
+        var dy = 0f
+        when (clip.anim) {
+            "fade" -> {
+                val outP = ((clip.endMs - tMs).toFloat() / IN_MS).coerceIn(0f, 1f)
+                alpha = minOf(inP, outP)
+            }
+            "pop" -> scale = 0.6f + 0.4f * inP
+            "slide" -> {
+                alpha = inP
+                dy = (1f - inP) * 0.08f
+            }
+        }
+        val k = KeyframeMath.effective(clip, tMs - clip.startMs)
+        return AnimState(alpha * k.opacity, scale, dy, k.posX, k.posY, k.scale, k.rotation)
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/rendering/OverlayRenderer.kt ===
+package com.xeno.videostudio.core.rendering
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.net.Uri
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.util.LruCache
+import com.xeno.videostudio.core.timeline.TimelineClip
+import kotlin.math.hypot
+import kotlin.math.max
+
+// Draws text / image overlays and the vignette. The same code is used by the preview and the export.
+object OverlayRenderer {
+
+    val FONTS = listOf(
+        "sans" to "Sans",
+        "serif" to "Serif",
+        "mono" to "Mono",
+        "bold" to "Bold",
+        "script" to "Script",
+        "casual" to "Casual"
+    )
+
+    private val imageCache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    fun resolveTypeface(key: String): Typeface = when (key) {
+        "serif" -> Typeface.SERIF
+        "mono" -> Typeface.MONOSPACE
+        "bold" -> Typeface.DEFAULT_BOLD
+        "script" -> Typeface.create("cursive", Typeface.NORMAL)
+        "casual" -> Typeface.create("casual", Typeface.NORMAL)
+        else -> Typeface.SANS_SERIF
+    }
+
+    // The size the export bakes into the bitmap; keyframed sizes are scaled down from it.
+    fun baselineScale(clip: TimelineClip): Float =
+        if (clip.keyframes.isEmpty()) clip.scale else clip.keyframes.maxOf { it.scale }
+
+    // Full-frame transparent bitmap with the overlay drawn at the frame centre (used by the export;
+    // position, scale, rotation and opacity are applied per frame by OverlaySettings).
+    fun renderFrame(
+        context: Context,
+        clip: TimelineClip,
+        isImage: Boolean,
+        w: Int,
+        h: Int,
+        size: Float
+    ): Bitmap {
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        draw(context, Canvas(bitmap), clip, isImage, w, h, size, w / 2f, h / 2f)
+        return bitmap
+    }
+
+    // Draws the overlay centred at (cx, cy). size: text = font height / canvas height,
+    // image = width / canvas width.
+    fun draw(
+        context: Context,
+        canvas: Canvas,
+        clip: TimelineClip,
+        isImage: Boolean,
+        w: Int,
+        h: Int,
+        size: Float,
+        cx: Float,
+        cy: Float
+    ) {
+        if (isImage) {
+            val dw = size * w
+            val bmp = loadImage(context, clip.uri, dw.toInt().coerceIn(8, 4096)) ?: return
+            val dh = dw * bmp.height / bmp.width
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(bmp, null, RectF(cx - dw / 2, cy - dh / 2, cx + dw / 2, cy + dh / 2), paint)
+            return
+        }
+        if (clip.text.isEmpty()) return
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = resolveTypeface(clip.font)
+            textSize = max(4f, size * h)
+            color = clip.textColor.toInt()
+        }
+        val maxW = (w * 0.9f).toInt().coerceAtLeast(16)
+        val layout = StaticLayout.Builder
+            .obtain(clip.text, 0, clip.text.length, paint, maxW)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .build()
+        var lineW = 0f
+        for (i in 0 until layout.lineCount) lineW = max(lineW, layout.getLineWidth(i))
+        val lineH = layout.height.toFloat()
+        val pad = paint.textSize * 0.35f
+
+        canvas.save()
+        canvas.translate(cx, cy)
+        if (clip.bgColor != 0L) {
+            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = clip.bgColor.toInt() }
+            canvas.drawRoundRect(
+                RectF(-lineW / 2 - pad, -lineH / 2 - pad / 2, lineW / 2 + pad, lineH / 2 + pad / 2),
+                pad, pad, bg
+            )
+        }
+        canvas.translate(-maxW / 2f, -lineH / 2f)
+        layout.draw(canvas)
+        canvas.restore()
+    }
+
+    fun drawVignette(canvas: Canvas, w: Int, h: Int) {
+        val radius = hypot(w.toDouble(), h.toDouble()).toFloat() / 2f
+        val paint = Paint().apply {
+            shader = RadialGradient(
+                w / 2f, h / 2f, radius,
+                intArrayOf(0x00000000, 0x00000000, 0xB3000000.toInt()),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+    }
+
+    fun renderVignette(w: Int, h: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        drawVignette(Canvas(bitmap), w, h)
+        return bitmap
+    }
+
+    private fun loadImage(context: Context, uri: String, targetW: Int): Bitmap? {
+        val key = "$uri@$targetW"
+        imageCache.get(key)?.let { return it }
+        return try {
+            val resolver = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= targetW) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = resolver.openInputStream(Uri.parse(uri))?.use {
+                BitmapFactory.decodeStream(it, null, opts)
+            }
+            if (bmp != null) imageCache.put(key, bmp)
+            bmp
+        } catch (e: Exception) {
+            null
+        }
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/rendering/TransitionEffects.kt ===
+package com.xeno.videostudio.core.rendering
+
+import android.graphics.Matrix
+import androidx.media3.effect.MatrixTransformation
+import androidx.media3.effect.RgbMatrix
+
+// Time since the first frame of this clip. Works for the export (frames start at 0) and for
+// the preview (where the first frame seen after a seek counts as the start).
+class ClipTimer {
+    private var first = -1L
+    private var last = -1L
+
+    fun elapsedUs(t: Long): Long {
+        if (first < 0L || t < last) first = t
+        last = t
+        return t - first
+    }
+}
+
+class StaticColorEffect(private val matrix: FloatArray) : RgbMatrix {
+    override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray = matrix
+}
+
+// Fades from/to a colour (0 = black, 1 = white) at the start and/or the end of a clip.
+class FadeEffect(
+    private val color: Float,
+    private val inUs: Long,
+    private val outUs: Long,
+    private val totalUs: Long
+) : RgbMatrix {
+    private val timer = ClipTimer()
+
+    override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray {
+        val e = timer.elapsedUs(presentationTimeUs)
+        var k = 1f
+        if (inUs > 0L && e < inUs) k = e.toFloat() / inUs
+        if (outUs > 0L) {
+            val remain = totalUs - e
+            if (remain < outUs) k = minOf(k, (remain.toFloat() / outUs).coerceIn(0f, 1f))
+        }
+        return ColorMath.fadeMatrix(k.coerceIn(0f, 1f), color)
+    }
+}
+
+class SlideInEffect(private val inUs: Long) : MatrixTransformation {
+    private val timer = ClipTimer()
+
+    override fun getMatrix(presentationTimeUs: Long): Matrix {
+        val p = (timer.elapsedUs(presentationTimeUs).toFloat() / inUs).coerceIn(0f, 1f)
+        val eased = 1f - (1f - p) * (1f - p)
+        return Matrix().apply { postTranslate((1f - eased) * 2f, 0f) }
+    }
+}
+
+class ZoomInEffect(private val inUs: Long) : MatrixTransformation {
+    private val timer = ClipTimer()
+
+    override fun getMatrix(presentationTimeUs: Long): Matrix {
+        val p = (timer.elapsedUs(presentationTimeUs).toFloat() / inUs).coerceIn(0f, 1f)
+        val eased = 1f - (1f - p) * (1f - p)
+        val s = 1f + 0.4f * (1f - eased)
+        return Matrix().apply { postScale(s, s) }
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/timeline/CanvasMath.kt ===
+package com.xeno.videostudio.core.timeline
+
+import kotlin.math.roundToInt
+
+object CanvasMath {
+
+    // Canvas aspect ratio (width / height). Empty setting = follow the first clip.
+    fun ratio(state: TimelineState): Double {
+        CropMath.ratio(state.canvasRatio)?.let { return it.coerceIn(0.25, 4.0) }
+        val c = state.tracks.firstOrNull()?.clips?.firstOrNull() ?: return 16.0 / 9.0
+        var r = CropMath.ratio(c.cropAspect)
+            ?: if (c.width > 0 && c.height > 0) c.width.toDouble() / c.height else 16.0 / 9.0
+        if (c.rotation == 90 || c.rotation == 270) r = 1.0 / r
+        return r
+    }
+
+    // Output size for a given short side; both sides are even (encoders need that).
+    fun outputSize(ratio: Double, shortSide: Int): Pair<Int, Int> {
+        val short = even(shortSide)
+        return if (ratio >= 1.0) {
+            even((short * ratio).roundToInt()) to short
+        } else {
+            short to even((short / ratio).roundToInt())
+        }
+    }
+
+    private fun even(v: Int): Int = maxOf(2, v / 2 * 2)
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/timeline/CropMath.kt ===
+package com.xeno.videostudio.core.timeline
+
+object CropMath {
+
+    data class Bounds(
+        val left: Double,
+        val right: Double,
+        val bottom: Double,
+        val top: Double
+    )
+
+    fun ratio(aspect: String): Double? {
+        val parts = aspect.split(":")
+        if (parts.size != 2) return null
+        val a = parts[0].toDoubleOrNull() ?: return null
+        val b = parts[1].toDoubleOrNull() ?: return null
+        return if (a > 0 && b > 0) a / b else null
+    }
+
+    // Centre crop to the given aspect, in normalised device coordinates (-1..1).
+    fun bounds(width: Int, height: Int, aspect: String): Bounds? {
+        val target = ratio(aspect) ?: return null
+        if (width <= 0 || height <= 0) return null
+        val source = width.toDouble() / height
+        return if (source > target) {
+            val f = target / source
+            Bounds(-f, f, -1.0, 1.0)
+        } else {
+            val f = source / target
+            Bounds(-1.0, 1.0, -f, f)
+        }
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/timeline/KeyframeMath.kt ===
+package com.xeno.videostudio.core.timeline
+
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+// Keyframes for overlays: linear interpolation between neighbouring keyframes.
+// Without keyframes the clip's own (static) values are used.
+object KeyframeMath {
+
+    private const val SAME_MS = 50L
+    private const val NEAR_MS = 300L
+
+    private fun lerp(a: Float, b: Float, f: Float) = a + (b - a) * f
+
+    fun effective(c: TimelineClip, localMs: Long): Keyframe {
+        val ks = c.keyframes
+        if (ks.isEmpty()) {
+            return Keyframe(localMs, c.posX, c.posY, c.scale, c.rotation.toFloat(), c.opacity)
+        }
+        if (localMs <= ks.first().tMs) return ks.first().copy(tMs = localMs)
+        if (localMs >= ks.last().tMs) return ks.last().copy(tMs = localMs)
+        val i = ks.indexOfLast { it.tMs <= localMs }
+        val a = ks[i]
+        val b = ks[i + 1]
+        val f = (localMs - a.tMs).toFloat() / (b.tMs - a.tMs).toFloat()
+        return Keyframe(
+            localMs,
+            lerp(a.posX, b.posX, f),
+            lerp(a.posY, b.posY, f),
+            lerp(a.scale, b.scale, f),
+            lerp(a.rotation, b.rotation, f),
+            lerp(a.opacity, b.opacity, f)
+        )
+    }
+
+    // Changes one property: edits the static value, or (when keyframes exist) the keyframe at this time.
+    fun setProp(c: TimelineClip, localMs: Long, change: (Keyframe) -> Keyframe): TimelineClip {
+        if (c.keyframes.isEmpty()) {
+            val k = change(effective(c, localMs))
+            return c.copy(
+                posX = k.posX,
+                posY = k.posY,
+                scale = k.scale,
+                rotation = k.rotation.roundToInt(),
+                opacity = k.opacity
+            )
+        }
+        return upsert(c, change(effective(c, localMs)).copy(tMs = localMs))
+    }
+
+    fun addKey(c: TimelineClip, localMs: Long): TimelineClip =
+        upsert(c, effective(c, localMs).copy(tMs = localMs))
+
+    fun removeKey(c: TimelineClip, localMs: Long): TimelineClip {
+        val nearest = c.keyframes.minByOrNull { abs(it.tMs - localMs) } ?: return c
+        if (abs(nearest.tMs - localMs) > NEAR_MS) return c
+        return c.copy(keyframes = c.keyframes - nearest)
+    }
+
+    fun clearKeys(c: TimelineClip): TimelineClip {
+        val k = c.keyframes.firstOrNull() ?: return c
+        return c.copy(
+            posX = k.posX,
+            posY = k.posY,
+            scale = k.scale,
+            rotation = k.rotation.roundToInt(),
+            opacity = k.opacity,
+            keyframes = emptyList()
+        )
+    }
+
+    private fun upsert(c: TimelineClip, k: Keyframe): TimelineClip {
+        val others = c.keyframes.filter { abs(it.tMs - k.tMs) > SAME_MS }
+        return c.copy(keyframes = (others + k).sortedBy { it.tMs })
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/timeline/TimelineHistory.kt ===
+package com.xeno.videostudio.core.timeline
+
+class TimelineHistory(private val limit: Int = 50) {
+
+    private val undoStack = ArrayDeque<TimelineState>()
+    private val redoStack = ArrayDeque<TimelineState>()
+
+    val canUndo: Boolean get() = undoStack.isNotEmpty()
+    val canRedo: Boolean get() = redoStack.isNotEmpty()
+
+    fun record(before: TimelineState) {
+        undoStack.addLast(before)
+        if (undoStack.size > limit) undoStack.removeFirst()
+        redoStack.clear()
+    }
+
+    fun undo(current: TimelineState): TimelineState? {
+        val previous = undoStack.removeLastOrNull() ?: return null
+        redoStack.addLast(current)
+        return previous
+    }
+
+    fun redo(current: TimelineState): TimelineState? {
+        val next = redoStack.removeLastOrNull() ?: return null
+        undoStack.addLast(current)
+        return next
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/timeline/TimelineModel.kt ===
+package com.xeno.videostudio.core.timeline
+
+import kotlin.math.roundToLong
+
+const val MAIN_TRACK_ID = "main"
+const val KIND_VIDEO = "video"
+const val KIND_AUDIO = "audio"
+const val KIND_TEXT = "text"
+const val KIND_IMAGE = "image"
+
+data class TimelineClip(
+    val id: String,
+    val uri: String,
+    val name: String,
+    val sourceDurationMs: Long,
+    val inMs: Long,
+    val outMs: Long,
+    val startMs: Long,
+    val width: Int = 0,
+    val height: Int = 0,
+    val rotation: Int = 0,
+    val flipH: Boolean = false,
+    val flipV: Boolean = false,
+    val speed: Float = 1f,
+    val volume: Float = 1f,
+    val cropAspect: String = "",
+    // Overlay (text / image) properties. Position is the centre, as a fraction of the canvas.
+    val text: String = "",
+    val textColor: Long = 0xFFFFFFFFL,
+    val bgColor: Long = 0L,
+    val font: String = "sans",
+    val anim: String = "none",
+    val posX: Float = 0.5f,
+    val posY: Float = 0.5f,
+    // text: font size as a fraction of canvas height; image: width as a fraction of canvas width
+    val scale: Float = 0.3f,
+    val opacity: Float = 1f,
+    val subtitle: Boolean = false,
+    // Look (main-track video clips)
+    val filter: String = "none",
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f,
+    val temperature: Float = 0f,
+    // Transition into this clip: none, fade, dipwhite, slide, zoom
+    val transition: String = "none",
+    // Keyframes (overlays); times are relative to the clip start
+    val keyframes: List<Keyframe> = emptyList()
+) {
+    val sourceSpanMs: Long get() = outMs - inMs
+    val durationMs: Long get() = (sourceSpanMs.toDouble() / speed.toDouble()).roundToLong()
+    val endMs: Long get() = startMs + durationMs
+}
+
+data class TimelineTrack(
+    val id: String,
+    val clips: List<TimelineClip> = emptyList(),
+    val kind: String = KIND_VIDEO
+)
+
+data class TimelineState(
+    val tracks: List<TimelineTrack> = listOf(TimelineTrack(MAIN_TRACK_ID)),
+    val canvasRatio: String = ""
+) {
+    val totalDurationMs: Long
+        get() = tracks.maxOfOrNull { t -> t.clips.maxOfOrNull { it.endMs } ?: 0L } ?: 0L
+
+    val audioClips: List<TimelineClip>
+        get() = tracks.filter { it.kind == KIND_AUDIO }.flatMap { it.clips }
+
+    val overlayItems: List<OverlayItem>
+        get() = tracks.filter { it.kind == KIND_TEXT || it.kind == KIND_IMAGE }
+            .flatMap { t -> t.clips.map { OverlayItem(it, t.kind == KIND_IMAGE) } }
+
+    fun kindOf(id: String): String? =
+        tracks.firstOrNull { t -> t.clips.any { it.id == id } }?.kind
+
+    fun findClip(id: String): TimelineClip? =
+        tracks.firstNotNullOfOrNull { t -> t.clips.firstOrNull { it.id == id } }
+}
+
+data class OverlayItem(val clip: TimelineClip, val isImage: Boolean)
+
+data class Keyframe(
+    val tMs: Long,
+    val posX: Float,
+    val posY: Float,
+    val scale: Float,
+    val rotation: Float,
+    val opacity: Float
+)
+=== FILE: app/src/main/java/com/xeno/videostudio/core/timeline/TimelineOps.kt ===
+package com.xeno.videostudio.core.timeline
+
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
+object TimelineOps {
+
+    const val MIN_CLIP_MS = 200L
+    val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f)
+
+    fun appendToMain(state: TimelineState, clip: TimelineClip): TimelineState {
+        val end = state.tracks.first().clips.maxOfOrNull { it.endMs } ?: 0L
+        return normalize(addToTrack(state, 0, clip.copy(startMs = end)))
+    }
+
+    fun clipAt(state: TimelineState, trackIndex: Int, timeMs: Long): TimelineClip? =
+        state.tracks.getOrNull(trackIndex)?.clips
+            ?.firstOrNull { timeMs >= it.startMs && timeMs < it.endMs }
+
+    // Change properties that do not affect duration (rotation, flip, volume, crop).
+    fun update(
+        state: TimelineState,
+        clipId: String,
+        change: (TimelineClip) -> TimelineClip
+    ): TimelineState {
+        val clip = state.findClip(clipId) ?: return state
+        val changed = change(clip)
+        if (changed == clip) return state
+        return replaceClip(state, changed)
+    }
+
+    fun setSpeed(state: TimelineState, clipId: String, speed: Float): TimelineState {
+        val clip = state.findClip(clipId) ?: return state
+        if (speed <= 0f || speed == clip.speed) return state
+        val changed = clip.copy(speed = speed)
+        if (changed.durationMs < MIN_CLIP_MS) return state
+        val trackIndex = locate(state, clipId)?.first ?: return state
+        if (trackIndex != 0) {
+            val others = state.tracks[trackIndex].clips.filter { it.id != clipId }
+            if (others.any { changed.startMs < it.endMs && changed.endMs > it.startMs }) {
+                return state
+            }
+        }
+        return replaceClip(state, changed)
+    }
+
+    fun split(state: TimelineState, clipId: String, atMs: Long, newId: String): TimelineState {
+        val clip = state.findClip(clipId) ?: return state
+        val offset = atMs - clip.startMs
+        if (offset < MIN_CLIP_MS || clip.durationMs - offset < MIN_CLIP_MS) return state
+        val sourceOffset = (offset * clip.speed.toDouble()).roundToLong()
+        val first = clip.copy(outMs = clip.inMs + sourceOffset)
+        val second = clip.copy(
+            id = newId,
+            inMs = clip.inMs + sourceOffset,
+            startMs = clip.startMs + offset
+        )
+        return rewrite(state) { c -> if (c.id == clipId) listOf(first, second) else listOf(c) }
+    }
+
+    fun trimStart(state: TimelineState, clipId: String, deltaMs: Long): TimelineState {
+        val (trackIndex, track) = locate(state, clipId) ?: return state
+        val clip = track.clips.first { it.id == clipId }
+        val limitBySource = -(clip.inMs.toDouble() / clip.speed).roundToLong()
+        val limitByNeighbour = if (trackIndex == 0) {
+            Long.MIN_VALUE
+        } else {
+            val prevEnd = track.clips
+                .filter { it.id != clipId && it.endMs <= clip.startMs }
+                .maxOfOrNull { it.endMs } ?: 0L
+            prevEnd - clip.startMs
+        }
+        val minApplied = maxOf(limitBySource, limitByNeighbour)
+        val maxApplied = maxOf(minApplied, clip.durationMs - MIN_CLIP_MS)
+        val applied = deltaMs.coerceIn(minApplied, maxApplied)
+        val sourceDelta = (applied * clip.speed.toDouble()).roundToLong()
+        val newIn = (clip.inMs + sourceDelta).coerceIn(0L, clip.outMs - 1L)
+        return replaceClip(state, clip.copy(inMs = newIn, startMs = clip.startMs + applied))
+    }
+
+    fun trimEnd(state: TimelineState, clipId: String, deltaMs: Long): TimelineState {
+        val (trackIndex, track) = locate(state, clipId) ?: return state
+        val clip = track.clips.first { it.id == clipId }
+        val limitBySource =
+            ((clip.sourceDurationMs - clip.outMs).toDouble() / clip.speed).roundToLong()
+        val maxApplied = if (trackIndex == 0) {
+            limitBySource
+        } else {
+            val nextStart = track.clips
+                .filter { it.id != clipId && it.startMs >= clip.endMs }
+                .minOfOrNull { it.startMs }
+            if (nextStart == null) limitBySource else minOf(limitBySource, nextStart - clip.endMs)
+        }
+        val minApplied = minOf(0L, -(clip.durationMs - MIN_CLIP_MS))
+        val applied = deltaMs.coerceIn(minApplied, maxOf(minApplied, maxApplied))
+        val sourceDelta = (applied * clip.speed.toDouble()).roundToLong()
+        val newOut = (clip.outMs + sourceDelta).coerceIn(clip.inMs + 1L, clip.sourceDurationMs)
+        return replaceClip(state, clip.copy(outMs = newOut))
+    }
+
+    fun move(
+        state: TimelineState,
+        clipId: String,
+        newStartMs: Long,
+        targetTrack: Int
+    ): TimelineState {
+        val clip = state.findClip(clipId) ?: return state
+        val sourceIndex = locate(state, clipId)?.first ?: return state
+        var target = targetTrack.coerceIn(0, state.tracks.lastIndex)
+        // A clip can only live on a track of its own kind (video <-> video, audio <-> audio).
+        if (state.tracks[target].kind != state.tracks[sourceIndex].kind) target = sourceIndex
+        val without = removeClip(state, clipId)
+        val desired = newStartMs.coerceAtLeast(0L)
+        val start = if (target == 0) {
+            desired
+        } else {
+            resolveFreeStart(without.tracks[target].clips, clip.durationMs, desired)
+        }
+        return normalize(addToTrack(without, target, clip.copy(startMs = start)))
+    }
+
+    fun addAudio(
+        state: TimelineState,
+        clip: TimelineClip,
+        atMs: Long,
+        newTrackId: String
+    ): TimelineState {
+        val existing = state.tracks.indexOfFirst { it.kind == KIND_AUDIO }
+        val base = if (existing >= 0) {
+            state
+        } else {
+            state.copy(tracks = state.tracks + TimelineTrack(newTrackId, emptyList(), KIND_AUDIO))
+        }
+        val target = if (existing >= 0) existing else base.tracks.lastIndex
+        val start = resolveFreeStart(
+            base.tracks[target].clips,
+            clip.durationMs,
+            atMs.coerceAtLeast(0L)
+        )
+        return normalize(addToTrack(base, target, clip.copy(startMs = start)))
+    }
+
+    // Places a text/image clip on the first lane of its kind that is free at that time.
+    fun addToLane(
+        state: TimelineState,
+        clip: TimelineClip,
+        kind: String,
+        atMs: Long,
+        newTrackId: String
+    ): TimelineState {
+        val placed = clip.copy(startMs = atMs.coerceAtLeast(0L))
+        val idx = state.tracks.indexOfFirst { t ->
+            t.kind == kind && t.clips.none { placed.startMs < it.endMs && placed.endMs > it.startMs }
+        }
+        return if (idx >= 0) {
+            normalize(addToTrack(state, idx, placed))
+        } else {
+            normalize(state.copy(tracks = state.tracks + TimelineTrack(newTrackId, listOf(placed), kind)))
+        }
+    }
+
+    fun delete(state: TimelineState, clipId: String): TimelineState =
+        normalize(removeClip(state, clipId))
+
+    fun snapStart(
+        state: TimelineState,
+        clipId: String,
+        desiredStart: Long,
+        thresholdMs: Long
+    ): Long {
+        val clip = state.findClip(clipId) ?: return desiredStart
+        val edges = mutableListOf(0L)
+        state.tracks.forEach { track ->
+            track.clips.forEach { other ->
+                if (other.id != clipId) {
+                    edges.add(other.startMs)
+                    edges.add(other.endMs)
+                }
+            }
+        }
+        var best = desiredStart
+        var bestDistance = thresholdMs + 1
+        for (edge in edges) {
+            for (candidate in longArrayOf(edge, edge - clip.durationMs)) {
+                val distance = abs(candidate - desiredStart)
+                if (candidate >= 0 && distance <= thresholdMs && distance < bestDistance) {
+                    best = candidate
+                    bestDistance = distance
+                }
+            }
+        }
+        return best
+    }
+
+    private fun resolveFreeStart(
+        others: List<TimelineClip>,
+        duration: Long,
+        desired: Long
+    ): Long {
+        fun fits(s: Long): Boolean =
+            s >= 0 && others.none { s < it.endMs && s + duration > it.startMs }
+
+        if (fits(desired)) return desired
+        val candidates = (listOf(0L) + others.map { it.endMs } + others.map { it.startMs - duration })
+            .filter { fits(it) }
+        return candidates.minByOrNull { abs(it - desired) }
+            ?: (others.maxOfOrNull { it.endMs } ?: 0L)
+    }
+
+    private fun normalize(state: TimelineState): TimelineState {
+        val tracks = state.tracks.mapIndexed { index, track ->
+            val sorted = track.clips.sortedBy { it.startMs }
+            if (index == 0) {
+                var cursor = 0L
+                track.copy(clips = sorted.map { c ->
+                    val placed = c.copy(startMs = cursor)
+                    cursor += c.durationMs
+                    placed
+                })
+            } else {
+                track.copy(clips = sorted)
+            }
+        }
+        return state.copy(tracks = tracks)
+    }
+
+    private fun rewrite(
+        state: TimelineState,
+        f: (TimelineClip) -> List<TimelineClip>
+    ): TimelineState = normalize(
+        state.copy(tracks = state.tracks.map { t -> t.copy(clips = t.clips.flatMap(f)) })
+    )
+
+    private fun replaceClip(state: TimelineState, clip: TimelineClip): TimelineState =
+        rewrite(state) { c -> if (c.id == clip.id) listOf(clip) else listOf(c) }
+
+    private fun removeClip(state: TimelineState, clipId: String): TimelineState =
+        state.copy(tracks = state.tracks.map { t ->
+            t.copy(clips = t.clips.filter { it.id != clipId })
+        })
+
+    private fun addToTrack(state: TimelineState, index: Int, clip: TimelineClip): TimelineState =
+        state.copy(tracks = state.tracks.mapIndexed { i, t ->
+            if (i == index) t.copy(clips = t.clips + clip) else t
+        })
+
+    private fun locate(state: TimelineState, clipId: String): Pair<Int, TimelineTrack>? {
+        state.tracks.forEachIndexed { i, t ->
+            if (t.clips.any { it.id == clipId }) return i to t
+        }
+        return null
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/core/ui/Theme.kt ===
+package com.xeno.videostudio.core.ui
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+
+private val XenoColors = darkColorScheme(
+    primary = Color(0xFF8B5CF6),
+    secondary = Color(0xFF3B82F6),
+    background = Color(0xFF0B0B1A),
+    surface = Color(0xFF16162B),
+    surfaceVariant = Color(0xFF1E1E3A),
+    onPrimary = Color.White,
+    onBackground = Color.White,
+    onSurface = Color.White,
+    onSurfaceVariant = Color(0xFFB0B0C8)
+)
+
+@Composable
+fun XenoTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = XenoColors, content = content)
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/feature/editor/ClipPanel.kt ===
+package com.xeno.videostudio.feature.editor
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.xeno.videostudio.core.rendering.ClipEffects
+import com.xeno.videostudio.core.timeline.TimelineClip
+import com.xeno.videostudio.core.timeline.TimelineOps
+
+private val CROPS = listOf(
+    "" to "Original",
+    "1:1" to "1:1",
+    "9:16" to "9:16",
+    "16:9" to "16:9",
+    "4:5" to "4:5",
+    "3:4" to "3:4"
+)
+
+// Edit panel for video and audio clips. Filter / adjust / transition tabs are for main-track clips.
+@Composable
+fun ClipPanel(
+    clip: TimelineClip,
+    isAudio: Boolean,
+    isMain: Boolean,
+    onRotate: () -> Unit,
+    onFlipH: () -> Unit,
+    onFlipV: () -> Unit,
+    onSpeed: (Float) -> Unit,
+    onCrop: (String) -> Unit,
+    onVolume: (Float) -> Unit,
+    onVolumeDone: () -> Unit,
+    onEdit: ((TimelineClip) -> TimelineClip) -> Unit,
+    onLive: ((TimelineClip) -> TimelineClip) -> Unit,
+    onLiveDone: () -> Unit
+) {
+    var tab by remember { mutableIntStateOf(0) }
+    val tabs = when {
+        isAudio -> listOf("Volume")
+        isMain -> listOf(
+            "Transform", "Speed", "Volume", "Crop", "Filter",
+            "Bright", "Contrast", "Sat", "Temp", "Trans"
+        )
+        else -> listOf("Transform", "Speed", "Volume", "Crop")
+    }
+    val current = tabs[tab.coerceIn(0, tabs.lastIndex)]
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+    ) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            tabs.forEachIndexed { i, name ->
+                Choice(name, name == current) { tab = i }
+            }
+        }
+
+        when (current) {
+            "Volume" -> AdjustRow(
+                label = "Vol ${(clip.volume * 100).toInt()}%",
+                value = clip.volume,
+                range = 0f..1f,
+                onChange = onVolume,
+                onDone = onVolumeDone,
+                onReset = null
+            )
+            "Bright" -> AdjustRow(
+                label = "Brightness",
+                value = clip.brightness,
+                range = -1f..1f,
+                onChange = { v -> onLive { c -> c.copy(brightness = v) } },
+                onDone = onLiveDone,
+                onReset = { onEdit { c -> c.copy(brightness = 0f) } }
+            )
+            "Contrast" -> AdjustRow(
+                label = "Contrast",
+                value = clip.contrast,
+                range = 0.5f..1.5f,
+                onChange = { v -> onLive { c -> c.copy(contrast = v) } },
+                onDone = onLiveDone,
+                onReset = { onEdit { c -> c.copy(contrast = 1f) } }
+            )
+            "Sat" -> AdjustRow(
+                label = "Saturation",
+                value = clip.saturation,
+                range = 0f..2f,
+                onChange = { v -> onLive { c -> c.copy(saturation = v) } },
+                onDone = onLiveDone,
+                onReset = { onEdit { c -> c.copy(saturation = 1f) } }
+            )
+            "Temp" -> AdjustRow(
+                label = "Temperature",
+                value = clip.temperature,
+                range = -1f..1f,
+                onChange = { v -> onLive { c -> c.copy(temperature = v) } },
+                onDone = onLiveDone,
+                onReset = { onEdit { c -> c.copy(temperature = 0f) } }
+            )
+            else -> Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                when (current) {
+                    "Transform" -> {
+                        Choice("Rotate ${clip.rotation}°", false, onRotate)
+                        Choice("Flip H", clip.flipH, onFlipH)
+                        Choice("Flip V", clip.flipV, onFlipV)
+                    }
+                    "Speed" -> TimelineOps.SPEEDS.forEach { s ->
+                        val label = if (s == s.toInt().toFloat()) "${s.toInt()}x" else "${s}x"
+                        Choice(label, clip.speed == s) { onSpeed(s) }
+                    }
+                    "Crop" -> CROPS.forEach { (value, label) ->
+                        Choice(label, clip.cropAspect == value) { onCrop(value) }
+                    }
+                    "Filter" -> ClipEffects.FILTERS.forEach { (value, label) ->
+                        Choice(label, clip.filter == value) { onEdit { c -> c.copy(filter = value) } }
+                    }
+                    "Trans" -> {
+                        Text(
+                            "Into this clip:",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        ClipEffects.TRANSITIONS.forEach { (value, label) ->
+                            Choice(label, clip.transition == value) {
+                                onEdit { c -> c.copy(transition = value) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdjustRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+    onDone: () -> Unit,
+    onReset: (() -> Unit)?
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            onValueChangeFinished = onDone,
+            valueRange = range,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp)
+        )
+        if (onReset != null) Choice("Reset", false, onReset)
+    }
+}
+
+@Composable
+internal fun Choice(text: String, selected: Boolean, onClick: () -> Unit) {
+    val pad = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+    if (selected) {
+        Button(onClick = onClick, contentPadding = pad) { Text(text, fontSize = 12.sp) }
+    } else {
+        OutlinedButton(onClick = onClick, contentPadding = pad) { Text(text, fontSize = 12.sp) }
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/feature/editor/EditorDialogs.kt ===
+package com.xeno.videostudio.feature.editor
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.xeno.videostudio.core.timeline.CropMath
+import com.xeno.videostudio.core.timeline.TimelineClip
+
+private val CANVAS_OPTIONS = listOf(
+    "" to "Auto (follow first clip)",
+    "16:9" to "16:9  (landscape)",
+    "9:16" to "9:16  (reels / shorts)",
+    "1:1" to "1:1  (square)",
+    "4:5" to "4:5",
+    "3:4" to "3:4"
+)
+
+@Composable
+fun CanvasDialog(
+    current: String,
+    onPick: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    var custom by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Canvas ratio") },
+        text = {
+            Column {
+                CANVAS_OPTIONS.forEach { (value, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(value) },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = current == value, onClick = { onPick(value) })
+                        Text(label)
+                    }
+                }
+                Row(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = custom,
+                        onValueChange = { custom = it },
+                        label = { Text("Custom, e.g. 21:9") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        val text = custom.trim()
+                        val r = CropMath.ratio(text)
+                        if (r != null && r in 0.25..4.0) onPick(text)
+                    }) { Text("Set") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } }
+    )
+}
+
+@Composable
+fun SubtitleDialog(
+    subtitles: List<TimelineClip>,
+    onAdd: () -> Unit,
+    onText: (String, String) -> Unit,
+    onDelete: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Subtitles") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                if (subtitles.isEmpty()) {
+                    Text(
+                        "No subtitles yet. Move the playhead to where the line should start, then tap Add.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                subtitles.forEach { s ->
+                    key(s.id) { SubtitleRow(s, onText, onDelete) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onAdd) { Text("Add at playhead") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Done") } }
+    )
+}
+
+@Composable
+private fun SubtitleRow(
+    clip: TimelineClip,
+    onText: (String, String) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    var text by remember { mutableStateOf(clip.text) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "${fmt(clip.startMs)} - ${fmt(clip.endMs)}",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = text,
+                onValueChange = { v ->
+                    text = v
+                    onText(clip.id, v)
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        IconButton(onClick = { onDelete(clip.id) }) {
+            Icon(Icons.Filled.Delete, contentDescription = "Delete subtitle")
+        }
+    }
+}
+
+private fun fmt(ms: Long): String {
+    val tenths = ms / 100
+    val s = tenths / 10
+    return "%02d:%02d.%d".format(s / 60, s % 60, tenths % 10)
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/feature/editor/EditorScreen.kt ===
+package com.xeno.videostudio.feature.editor
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import com.xeno.videostudio.core.media.VoiceRecorder
+import com.xeno.videostudio.core.rendering.AudioPreview
+import com.xeno.videostudio.core.rendering.ClipEffects
+import com.xeno.videostudio.core.timeline.CanvasMath
+import com.xeno.videostudio.core.timeline.KIND_AUDIO
+import com.xeno.videostudio.core.timeline.KIND_IMAGE
+import com.xeno.videostudio.core.timeline.KIND_TEXT
+import com.xeno.videostudio.core.timeline.TimelineClip
+import kotlinx.coroutines.delay
+
+@Composable
+fun EditorScreen(
+    projectId: String,
+    onBack: () -> Unit,
+    vm: EditorViewModel = viewModel()
+) {
+    LaunchedEffect(projectId) { vm.load(projectId) }
+
+    val project by vm.project.collectAsStateWithLifecycle()
+    val clips by vm.clips.collectAsStateWithLifecycle()
+    val audioClips by vm.audioClips.collectAsStateWithLifecycle()
+    val timeline by vm.timeline.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+    val canUndo by vm.canUndo.collectAsStateWithLifecycle()
+    val canRedo by vm.canRedo.collectAsStateWithLifecycle()
+    val exportState by vm.exportState.collectAsStateWithLifecycle()
+    var showExport by remember { mutableStateOf(false) }
+    var showCanvas by remember { mutableStateOf(false) }
+    var showSubs by remember { mutableStateOf(false) }
+    var shortSide by remember { mutableIntStateOf(720) }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var isPlaying by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableLongStateOf(0L) }
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    var dpPerSec by remember { mutableFloatStateOf(40f) }
+    var recording by remember { mutableStateOf(false) }
+    var recordStartMs by remember { mutableLongStateOf(0L) }
+
+    val player = remember { ExoPlayer.Builder(context).build() }
+    val audioPreview = remember { AudioPreview(context) }
+    val recorder = remember { VoiceRecorder(context) }
+
+    fun startRecording() {
+        recordStartMs = positionMs
+        if (recorder.start()) {
+            recording = true
+            player.play() // the video plays while the voice over is recorded
+        } else {
+            vm.showMessage("Could not start recording.")
+        }
+    }
+
+    fun stopRecording() {
+        recording = false
+        player.pause()
+        val file = recorder.stop()
+        if (file != null) {
+            vm.importAudio(Uri.fromFile(file), recordStartMs, "Voice over")
+        } else {
+            vm.showMessage("The recording was too short.")
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) vm.importVideo(uri) }
+
+    val audioPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) vm.importAudio(uri, positionMs) }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) vm.importImage(uri, positionMs) }
+
+    val micPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startRecording() else vm.showMessage("Microphone permission is needed for voice over.")
+    }
+
+    val clipsNow by rememberUpdatedState(clips)
+    val audioNow by rememberUpdatedState(audioClips)
+
+    // Preview applies the clip's own speed, volume and video effects (same code as export).
+    val applyClip: (Int) -> Unit = { index ->
+        val c = clipsNow.getOrNull(index)
+        if (c != null) {
+            player.setPlaybackParameters(PlaybackParameters(c.speed))
+            player.volume = c.volume.coerceIn(0f, 1f)
+            try {
+                player.setVideoEffects(ClipEffects.videoEffects(c, clipsNow.getOrNull(index + 1)))
+            } catch (e: Exception) {
+                // keep playing without preview effects
+            }
+        }
+    }
+    val applyNow by rememberUpdatedState(applyClip)
+
+    val selected = selectedId?.takeIf { timeline.findClip(it) != null }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                applyNow(player.currentMediaItemIndex)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                vm.showMessage("Cannot play this video. The file may have been moved or deleted.")
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    DisposableEffect(audioPreview) {
+        onDispose { audioPreview.release() }
+    }
+
+    DisposableEffect(recorder) {
+        onDispose { recorder.stop() }
+    }
+
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                player.pause()
+                audioPreview.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) audioPreview.pause()
+    }
+
+    LaunchedEffect(clips) {
+        val resumeAt = positionMs
+        player.setMediaItems(
+            clips.map {
+                MediaItem.Builder()
+                    .setUri(it.uri)
+                    .setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(it.inMs)
+                            .setEndPositionMs(it.outMs)
+                            .build()
+                    )
+                    .build()
+            }
+        )
+        player.prepare()
+        val index = seekGlobal(player, clips, resumeAt)
+        applyClip(index)
+    }
+
+    LaunchedEffect(player) {
+        while (true) {
+            if (player.isPlaying) {
+                val list = clipsNow
+                val index = player.currentMediaItemIndex
+                val c = list.getOrNull(index)
+                if (c != null) {
+                    val offset = list.take(index).sumOf { it.durationMs }
+                    val inClip = (player.currentPosition.coerceAtLeast(0L) / c.speed).toLong()
+                    positionMs = offset + inClip
+                }
+                audioPreview.sync(audioNow, positionMs, true)
+            }
+            delay(50)
+        }
+    }
+
+    LaunchedEffect(message) {
+        if (message != null) {
+            delay(4000)
+            vm.clearMessage()
+        }
+    }
+
+    fun zoomBy(factor: Float) {
+        dpPerSec = (dpPerSec * factor).coerceIn(6f, 600f)
+    }
+
+    val selectedClip = selected?.let { timeline.findClip(it) }
+    val selectedKind = selected?.let { timeline.kindOf(it) }
+    val overlayItems = timeline.overlayItems
+    val canvasRatio = CanvasMath.ratio(timeline).toFloat()
+    val subtitles = timeline.tracks
+        .filter { it.kind == KIND_TEXT }
+        .flatMap { it.clips }
+        .filter { it.subtitle }
+        .sortedBy { it.startMs }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 24.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            Text(
+                text = project?.name ?: "",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = { vm.undo() }, enabled = canUndo) {
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
+            }
+            IconButton(onClick = { vm.redo() }, enabled = canRedo) {
+                Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo")
+            }
+            TextButton(onClick = { showExport = true }, enabled = clips.isNotEmpty()) {
+                Text("Export")
+            }
+            ExportDialog(
+                visible = showExport,
+                state = exportState,
+                shortSide = shortSide,
+                onShortSide = { shortSide = it },
+                onStart = { vm.startExport(shortSide) },
+                onCancel = { vm.cancelExport() },
+                onClose = { vm.dismissExport(); showExport = false }
+            )
+        }
+
+        // The preview box has the canvas aspect ratio; the video is fitted inside (black bars).
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(210.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .aspectRatio(canvasRatio)
+                    .background(Color.Black)
+            ) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            useController = false
+                            this.player = player
+                        }
+                    }
+                )
+                OverlayLayer(
+                    items = overlayItems,
+                    vignettes = clips.filter { it.filter == "vignette" },
+                    positionProvider = { positionMs },
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (clips.isEmpty()) {
+                    Text(
+                        text = "Import a video to start",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                enabled = clips.isNotEmpty(),
+                onClick = {
+                    if (player.isPlaying) {
+                        player.pause()
+                    } else {
+                        if (player.playbackState == Player.STATE_ENDED) {
+                            player.seekTo(0, 0L)
+                            positionMs = 0L
+                        }
+                        player.play()
+                    }
+                }
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = "Play or pause"
+                )
+            }
+            TimeLabel(
+                positionProvider = { positionMs },
+                totalMs = timeline.totalDurationMs
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ToolButton("Split", clips.isNotEmpty(), Modifier.weight(1f)) {
+                val sel = selected
+                if (sel != null) vm.splitClip(sel, positionMs) else vm.splitAt(positionMs)
+            }
+            ToolButton("Delete", clips.isNotEmpty(), Modifier.weight(1f)) {
+                val sel = selected
+                if (sel != null) {
+                    vm.deleteClip(sel)
+                    selectedId = null
+                } else {
+                    vm.deleteAt(positionMs)
+                }
+            }
+            ToolButton("+Track", true, Modifier.weight(1f)) { vm.addTrack() }
+            ToolButton("Zoom-", true, Modifier.weight(1f)) { zoomBy(0.8f) }
+            ToolButton("Zoom+", true, Modifier.weight(1f)) { zoomBy(1.25f) }
+        }
+
+        if (selectedClip != null && selectedKind != null) {
+            key(selectedClip.id) {
+                when (selectedKind) {
+                    KIND_TEXT, KIND_IMAGE -> OverlayPanel(
+                        clip = selectedClip,
+                        isImage = selectedKind == KIND_IMAGE,
+                        playheadMs = positionMs,
+                        onEdit = { change -> vm.editClip(selectedClip.id, change) },
+                        onLive = { change -> vm.liveClip(selectedClip.id, change) },
+                        onLiveDone = { vm.liveDone() }
+                    )
+                    else -> ClipPanel(
+                        clip = selectedClip,
+                        isAudio = selectedKind == KIND_AUDIO,
+                        isMain = timeline.tracks.first().clips.any { it.id == selectedClip.id },
+                        onEdit = { change -> vm.editClip(selectedClip.id, change) },
+                        onLive = { change -> vm.liveClip(selectedClip.id, change) },
+                        onLiveDone = { vm.liveDone() },
+                        onRotate = { vm.rotate(selectedClip.id) },
+                        onFlipH = { vm.flipH(selectedClip.id) },
+                        onFlipV = { vm.flipV(selectedClip.id) },
+                        onSpeed = { vm.setSpeed(selectedClip.id, it) },
+                        onCrop = { vm.setCrop(selectedClip.id, it) },
+                        onVolume = { vm.volumeLive(selectedClip.id, it) },
+                        onVolumeDone = { vm.volumeDone() }
+                    )
+                }
+            }
+        }
+
+        TimelineView(
+            state = timeline,
+            positionProvider = { positionMs },
+            selectedId = selected,
+            dpPerSec = dpPerSec,
+            onZoom = { factor -> zoomBy(factor) },
+            onSeek = { ms ->
+                if (player.isPlaying) player.pause()
+                positionMs = ms
+                seekGlobal(player, clips, ms)
+            },
+            onSelect = { selectedId = it },
+            onGestureBegin = { vm.beginGesture() },
+            onLiveEdit = { transform -> vm.liveEdit(transform) },
+            onGestureEnd = { vm.endGesture() },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+        )
+
+        if (message != null) {
+            Text(
+                text = message ?: "",
+                color = Color(0xFFFF6B6B),
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ToolChip("Video", Icons.Filled.VideoLibrary, true) {
+                videoPicker.launch(arrayOf("video/*"))
+            }
+            ToolChip("Music", Icons.Filled.MusicNote, clips.isNotEmpty()) {
+                audioPicker.launch(arrayOf("audio/*"))
+            }
+            ToolChip(
+                if (recording) "Stop" else "Voice",
+                if (recording) Icons.Filled.Stop else Icons.Filled.Mic,
+                clips.isNotEmpty()
+            ) {
+                if (recording) {
+                    stopRecording()
+                } else if (ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                ) {
+                    startRecording()
+                } else {
+                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+            ToolChip("Text", Icons.Filled.TextFields, clips.isNotEmpty()) {
+                vm.addText(positionMs, false)
+            }
+            ToolChip("Subtitle", Icons.Filled.Subtitles, clips.isNotEmpty()) { showSubs = true }
+            ToolChip("Image", Icons.Filled.Image, clips.isNotEmpty()) {
+                imagePicker.launch(arrayOf("image/*"))
+            }
+            ToolChip("Canvas", Icons.Filled.AspectRatio, true) { showCanvas = true }
+        }
+    }
+
+    if (showCanvas) {
+        CanvasDialog(
+            current = timeline.canvasRatio,
+            onPick = { vm.setCanvas(it) },
+            onClose = { showCanvas = false }
+        )
+    }
+
+    if (showSubs) {
+        SubtitleDialog(
+            subtitles = subtitles,
+            onAdd = { vm.addText(positionMs, true) },
+            onText = { id, text -> vm.liveClip(id) { c -> c.copy(text = text) } },
+            onDelete = { id -> vm.deleteClip(id) },
+            onClose = { vm.liveDone(); showSubs = false }
+        )
+    }
+}
+
+@Composable
+private fun TimeLabel(positionProvider: () -> Long, totalMs: Long) {
+    Text(
+        text = "${formatTime(positionProvider())} / ${formatTime(totalMs)}",
+        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun ToolButton(
+    text: String,
+    enabled: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = PaddingValues(0.dp),
+        modifier = modifier
+    ) {
+        Text(text, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun ToolChip(
+    text: String,
+    icon: ImageVector,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Icon(icon, contentDescription = null)
+        Text("  $text", fontSize = 13.sp)
+    }
+}
+
+// Seeks to a timeline position; returns the index of the clip it landed in.
+private fun seekGlobal(player: ExoPlayer, clips: List<TimelineClip>, targetMs: Long): Int {
+    var acc = 0L
+    for (i in clips.indices) {
+        val end = acc + clips[i].durationMs
+        if (targetMs < end || i == clips.lastIndex) {
+            val inClip = ((targetMs - acc).coerceAtLeast(0L) * clips[i].speed).toLong()
+            player.seekTo(i, inClip)
+            return i
+        }
+        acc = end
+    }
+    return 0
+}
+
+private fun formatTime(ms: Long): String {
+    val totalSec = ms / 1000
+    return "%02d:%02d".format(totalSec / 60, totalSec % 60)
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/feature/editor/EditorViewModel.kt ===
+package com.xeno.videostudio.feature.editor
+
+import android.app.Application
+import android.content.Intent
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.xeno.videostudio.XenoApp
+import com.xeno.videostudio.core.database.ProjectEntity
+import com.xeno.videostudio.core.export.VideoExporter
+import com.xeno.videostudio.core.media.Clip
+import com.xeno.videostudio.core.media.TimelineJson
+import com.xeno.videostudio.core.timeline.KIND_IMAGE
+import com.xeno.videostudio.core.timeline.KIND_TEXT
+import com.xeno.videostudio.core.timeline.KIND_VIDEO
+import com.xeno.videostudio.core.timeline.TimelineClip
+import com.xeno.videostudio.core.timeline.TimelineHistory
+import com.xeno.videostudio.core.timeline.TimelineOps
+import com.xeno.videostudio.core.timeline.TimelineState
+import com.xeno.videostudio.core.timeline.TimelineTrack
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+class EditorViewModel(private val app: Application) : AndroidViewModel(app) {
+
+    private val repo = (app as XenoApp).projectRepository
+    private val history = TimelineHistory()
+    private val saveMutex = Mutex()
+    private val exporter = VideoExporter(app)
+    val exportState = exporter.state
+
+    private val _project = MutableStateFlow<ProjectEntity?>(null)
+    val project: StateFlow<ProjectEntity?> = _project.asStateFlow()
+
+    // Live state used by the timeline UI (changes while dragging).
+    private val _timeline = MutableStateFlow(TimelineState())
+    val timeline: StateFlow<TimelineState> = _timeline.asStateFlow()
+
+    // Main-track clips used by the preview; changes only when an edit is committed.
+    private val _clips = MutableStateFlow<List<TimelineClip>>(emptyList())
+    val clips: StateFlow<List<TimelineClip>> = _clips.asStateFlow()
+
+    // Clips of all audio tracks (music), used by the audio preview.
+    private val _audioClips = MutableStateFlow<List<TimelineClip>>(emptyList())
+    val audioClips: StateFlow<List<TimelineClip>> = _audioClips.asStateFlow()
+
+    private val _canUndo = MutableStateFlow(false)
+    val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
+
+    private val _canRedo = MutableStateFlow(false)
+    val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
+
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    private var loadedId: String? = null
+    private var gestureBase: TimelineState? = null
+
+    fun load(id: String) {
+        if (loadedId == id) return
+        loadedId = id
+        viewModelScope.launch {
+            val p = repo.get(id)
+            _project.value = p
+            if (p != null) {
+                setCommitted(TimelineJson.parse(p.timelineJson))
+                fillMissingSizes()
+            }
+        }
+    }
+
+    fun importVideo(uri: Uri) {
+        viewModelScope.launch {
+            val info = withContext(Dispatchers.IO) { readClip(uri) }
+            if (info == null) {
+                _message.value = "Could not read this video."
+                return@launch
+            }
+            edit {
+                TimelineOps.appendToMain(
+                    it,
+                    TimelineClip(
+                        id = UUID.randomUUID().toString(),
+                        uri = info.uri,
+                        name = info.name,
+                        sourceDurationMs = info.durationMs,
+                        inMs = 0L,
+                        outMs = info.durationMs,
+                        startMs = 0L,
+                        width = info.width,
+                        height = info.height
+                    )
+                )
+            }
+        }
+    }
+
+    fun importAudio(uri: Uri, atMs: Long, name: String? = null) {
+        viewModelScope.launch {
+            val info = withContext(Dispatchers.IO) { readClip(uri) }
+            if (info == null) {
+                _message.value = "Could not read this audio file."
+                return@launch
+            }
+            edit {
+                TimelineOps.addAudio(
+                    it,
+                    TimelineClip(
+                        id = UUID.randomUUID().toString(),
+                        uri = info.uri,
+                        name = name ?: info.name,
+                        sourceDurationMs = info.durationMs,
+                        inMs = 0L,
+                        outMs = info.durationMs,
+                        startMs = 0L
+                    ),
+                    atMs,
+                    UUID.randomUUID().toString()
+                )
+            }
+        }
+    }
+
+    fun splitAt(positionMs: Long) {
+        val clip = TimelineOps.clipAt(_timeline.value, 0, positionMs)
+        val done = clip != null && edit {
+            TimelineOps.split(it, clip.id, positionMs, UUID.randomUUID().toString())
+        }
+        if (!done) _message.value = "Move the playhead inside a clip (not at its very edge) to split."
+    }
+
+    fun deleteAt(positionMs: Long) {
+        val clip = TimelineOps.clipAt(_timeline.value, 0, positionMs)
+        if (clip == null) {
+            _message.value = "Move the playhead over a clip to delete it."
+            return
+        }
+        edit { TimelineOps.delete(it, clip.id) }
+    }
+
+    fun addTrack() {
+        if (_timeline.value.tracks.size >= 12) {
+            _message.value = "Maximum 12 tracks."
+            return
+        }
+        edit { it.copy(tracks = it.tracks + TimelineTrack(UUID.randomUUID().toString())) }
+    }
+
+    fun deleteClip(id: String) {
+        edit { TimelineOps.delete(it, id) }
+    }
+
+    fun splitClip(id: String, positionMs: Long) {
+        val done = edit { TimelineOps.split(it, id, positionMs, UUID.randomUUID().toString()) }
+        if (!done) _message.value = "Move the playhead inside the selected clip to split it."
+    }
+
+    // ---- Per-clip editing (rotate, flip, speed, crop, volume) ----
+
+    fun rotate(id: String) {
+        edit { TimelineOps.update(it, id) { c -> c.copy(rotation = (c.rotation + 90) % 360) } }
+    }
+
+    fun flipH(id: String) {
+        edit { TimelineOps.update(it, id) { c -> c.copy(flipH = !c.flipH) } }
+    }
+
+    fun flipV(id: String) {
+        edit { TimelineOps.update(it, id) { c -> c.copy(flipV = !c.flipV) } }
+    }
+
+    fun setCrop(id: String, aspect: String) {
+        edit { TimelineOps.update(it, id) { c -> c.copy(cropAspect = aspect) } }
+    }
+
+    fun setSpeed(id: String, speed: Float) {
+        val before = _timeline.value.findClip(id)?.speed
+        val done = edit { TimelineOps.setSpeed(it, id, speed) }
+        if (!done && before != speed) {
+            _message.value = "This speed would make the clip too short or overlap another clip."
+        }
+    }
+
+    // Slider drags and typing: many live changes = one undo step (committed by liveDone).
+    fun liveClip(id: String, change: (TimelineClip) -> TimelineClip) {
+        if (gestureBase == null) gestureBase = _timeline.value
+        _timeline.value = TimelineOps.update(_timeline.value, id, change)
+    }
+
+    fun liveDone() = endGesture()
+
+    fun volumeLive(id: String, volume: Float) =
+        liveClip(id) { c -> c.copy(volume = volume.coerceIn(0f, 1f)) }
+
+    fun volumeDone() = endGesture()
+
+    fun editClip(id: String, change: (TimelineClip) -> TimelineClip) {
+        edit { TimelineOps.update(it, id, change) }
+    }
+
+    fun setCanvas(ratio: String) {
+        edit { it.copy(canvasRatio = ratio) }
+    }
+
+    fun addText(atMs: Long, subtitle: Boolean) {
+        val clip = TimelineClip(
+            id = UUID.randomUUID().toString(),
+            uri = "",
+            name = if (subtitle) "Subtitle" else "Text",
+            sourceDurationMs = 3_600_000L,
+            inMs = 0L,
+            outMs = if (subtitle) 2_500L else 3_000L,
+            startMs = atMs,
+            text = if (subtitle) "Subtitle" else "Your text",
+            scale = if (subtitle) 0.05f else 0.07f,
+            posY = if (subtitle) 0.88f else 0.5f,
+            bgColor = if (subtitle) 0x99000000L else 0L,
+            subtitle = subtitle
+        )
+        edit { TimelineOps.addToLane(it, clip, KIND_TEXT, atMs, UUID.randomUUID().toString()) }
+    }
+
+    fun importImage(uri: Uri, atMs: Long) {
+        viewModelScope.launch {
+            val info = withContext(Dispatchers.IO) { readImage(uri) }
+            if (info == null) {
+                _message.value = "Could not read this image."
+                return@launch
+            }
+            val clip = TimelineClip(
+                id = UUID.randomUUID().toString(),
+                uri = info.uri,
+                name = info.name,
+                sourceDurationMs = 3_600_000L,
+                inMs = 0L,
+                outMs = 4_000L,
+                startMs = atMs,
+                width = info.width,
+                height = info.height,
+                scale = 0.4f
+            )
+            edit { TimelineOps.addToLane(it, clip, KIND_IMAGE, atMs, UUID.randomUUID().toString()) }
+        }
+    }
+
+    // ---- Export ----
+
+    fun startExport(shortSide: Int) {
+        exporter.start(
+            viewModelScope,
+            _timeline.value,
+            shortSide,
+            _project.value?.name ?: "XENO"
+        )
+    }
+
+    fun cancelExport() = exporter.cancel()
+
+    fun dismissExport() = exporter.reset()
+
+    override fun onCleared() {
+        exporter.cancel()
+        super.onCleared()
+    }
+
+    fun undo() {
+        val previous = history.undo(_timeline.value) ?: return
+        commit(previous)
+    }
+
+    fun redo() {
+        val next = history.redo(_timeline.value) ?: return
+        commit(next)
+    }
+
+    // Used by the timeline UI for drag gestures (one undo step per gesture).
+    fun beginGesture() {
+        gestureBase = _timeline.value
+    }
+
+    fun liveEdit(transform: (TimelineState) -> TimelineState) {
+        val base = gestureBase ?: return
+        _timeline.value = transform(base)
+    }
+
+    fun endGesture() {
+        val base = gestureBase ?: return
+        gestureBase = null
+        val now = _timeline.value
+        if (now != base) {
+            history.record(base)
+            commit(now)
+        }
+    }
+
+    fun showMessage(text: String) {
+        _message.value = text
+    }
+
+    fun clearMessage() {
+        _message.value = null
+    }
+
+    private fun edit(transform: (TimelineState) -> TimelineState): Boolean {
+        if (gestureBase != null) endGesture() // flush pending live edits first
+        val before = _timeline.value
+        val after = transform(before)
+        if (after == before) return false
+        history.record(before)
+        commit(after)
+        return true
+    }
+
+    private fun commit(state: TimelineState) {
+        setCommitted(state)
+        _canUndo.value = history.canUndo
+        _canRedo.value = history.canRedo
+        persist(state)
+    }
+
+    private fun setCommitted(state: TimelineState) {
+        _timeline.value = state
+        _clips.value = state.tracks.first().clips
+        _audioClips.value = state.audioClips
+    }
+
+    private fun persist(state: TimelineState) {
+        val current = _project.value ?: return
+        val saved = current.copy(
+            timelineJson = TimelineJson.toJson(state),
+            durationMs = state.totalDurationMs,
+            canvasRatio = state.canvasRatio.ifBlank { "Auto" }
+        )
+        _project.value = saved
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                saveMutex.withLock { repo.save(saved) }
+            }
+        }
+    }
+
+    // Clips imported before sizes were stored get their size filled in (needed for crop).
+    private fun fillMissingSizes() {
+        viewModelScope.launch {
+            val state = _timeline.value
+            val missing = state.tracks
+                .filter { it.kind == KIND_VIDEO }
+                .flatMap { it.clips }
+                .filter { it.width <= 0 }
+                .map { it.uri }
+                .distinct()
+            if (missing.isEmpty()) return@launch
+            val sizes = withContext(Dispatchers.IO) {
+                missing.mapNotNull { u -> readSize(Uri.parse(u))?.let { u to it } }.toMap()
+            }
+            if (sizes.isEmpty()) return@launch
+            val current = _timeline.value
+            val updated = current.copy(tracks = current.tracks.map { t ->
+                if (t.kind != KIND_VIDEO) {
+                    t
+                } else {
+                    t.copy(clips = t.clips.map { c ->
+                        val s = sizes[c.uri]
+                        if (s != null && c.width <= 0) c.copy(width = s.first, height = s.second) else c
+                    })
+                }
+            })
+            if (updated != current) {
+                setCommitted(updated)
+                persist(updated)
+            }
+        }
+    }
+
+    private fun readSize(uri: Uri): Pair<Int, Int>? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(app, uri)
+            var w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull() ?: 0
+            var h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull() ?: 0
+            val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull() ?: 0
+            if (rot == 90 || rot == 270) {
+                val t = w; w = h; h = t
+            }
+            if (w > 0 && h > 0) w to h else null
+        } catch (e: Exception) {
+            null
+        } finally {
+            retriever.release()
+        }
+    }
+
+    private fun readImage(uri: Uri): Clip? {
+        try {
+            app.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (e: Exception) {
+            // access still works for this session
+        }
+        return try {
+            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            app.contentResolver.openInputStream(uri)?.use {
+                android.graphics.BitmapFactory.decodeStream(it, null, opts)
+            }
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) {
+                null
+            } else {
+                Clip(uri.toString(), 0L, queryName(uri), 0L, opts.outWidth, opts.outHeight)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun readClip(uri: Uri): Clip? {
+        try {
+            app.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (e: Exception) {
+            // access still works for this session
+        }
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(app, uri)
+            val duration = retriever
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+            var w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull() ?: 0
+            var h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull() ?: 0
+            val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull() ?: 0
+            if (rot == 90 || rot == 270) {
+                val t = w; w = h; h = t
+            }
+            if (duration <= 0L) null else Clip(uri.toString(), duration, queryName(uri), 0L, w, h)
+        } catch (e: Exception) {
+            null
+        } finally {
+            retriever.release()
+        }
+    }
+
+    private fun queryName(uri: Uri): String {
+        return try {
+            app.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null, null, null
+            )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        } catch (e: Exception) {
+            null
+        } ?: "Video"
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/feature/editor/ExportDialog.kt ===
+package com.xeno.videostudio.feature.editor
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.xeno.videostudio.core.export.ExportState
+
+@Composable
+fun ExportDialog(
+    visible: Boolean,
+    state: ExportState,
+    shortSide: Int,
+    onShortSide: (Int) -> Unit,
+    onStart: () -> Unit,
+    onCancel: () -> Unit,
+    onClose: () -> Unit
+) {
+    if (!visible) return
+    val running = state is ExportState.Running
+
+    AlertDialog(
+        onDismissRequest = { if (!running) onClose() },
+        title = { Text("Export video") },
+        text = {
+            when (state) {
+                is ExportState.Idle -> Column {
+                    listOf(480, 720, 1080).forEach { s ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onShortSide(s) },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = shortSide == s, onClick = { onShortSide(s) })
+                            Text("${s}p  (MP4, H.264 + AAC)")
+                        }
+                    }
+                }
+                is ExportState.Running -> Column {
+                    Text("Exporting... ${state.progress}%")
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(
+                        progress = { state.progress / 100f },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                is ExportState.Done -> Text("Saved to:\n${state.where}")
+                is ExportState.Failed -> Text("Export failed:\n${state.reason}")
+            }
+        },
+        confirmButton = {
+            when (state) {
+                is ExportState.Idle -> TextButton(onClick = onStart) { Text("Export") }
+                is ExportState.Running -> TextButton(onClick = onCancel) { Text("Cancel export") }
+                is ExportState.Done -> TextButton(onClick = onClose) { Text("OK") }
+                is ExportState.Failed -> TextButton(onClick = onStart) { Text("Retry") }
+            }
+        },
+        dismissButton = {
+            if (state is ExportState.Idle || state is ExportState.Failed) {
+                TextButton(onClick = onClose) { Text("Close") }
+            }
+        }
+    )
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/feature/editor/OverlayLayer.kt ===
+package com.xeno.videostudio.feature.editor
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
+import com.xeno.videostudio.core.rendering.OverlayAnim
+import com.xeno.videostudio.core.rendering.OverlayRenderer
+import com.xeno.videostudio.core.timeline.OverlayItem
+import com.xeno.videostudio.core.timeline.TimelineClip
+
+// Draws the vignette and the text / image overlays on top of the preview,
+// with the same code and the same keyframes as the export.
+@Composable
+fun OverlayLayer(
+    items: List<OverlayItem>,
+    vignettes: List<TimelineClip>,
+    positionProvider: () -> Long,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    Canvas(modifier = modifier) {
+        val t = positionProvider()
+        val w = size.width.toInt()
+        val h = size.height.toInt()
+        if (w <= 0 || h <= 0) return@Canvas
+        drawIntoCanvas { c ->
+            val nc = c.nativeCanvas
+            for (v in vignettes) {
+                if (t >= v.startMs && t < v.endMs) OverlayRenderer.drawVignette(nc, w, h)
+            }
+            for (item in items) {
+                val a = OverlayAnim.at(item.clip, t) ?: continue
+                val cx = a.posX * w
+                val cy = a.posY * h
+                val saved = nc.save()
+                nc.translate(0f, a.dy * h)
+                nc.rotate(a.rotation, cx, cy)
+                nc.scale(a.scale, a.scale, cx, cy)
+                val layer = nc.saveLayerAlpha(null, (a.alpha * 255f).toInt().coerceIn(0, 255))
+                OverlayRenderer.draw(context, nc, item.clip, item.isImage, w, h, a.size, cx, cy)
+                nc.restoreToCount(layer)
+                nc.restoreToCount(saved)
+            }
+        }
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/feature/editor/OverlayPanel.kt ===
+package com.xeno.videostudio.feature.editor
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.xeno.videostudio.core.rendering.OverlayAnim
+import com.xeno.videostudio.core.rendering.OverlayRenderer
+import com.xeno.videostudio.core.timeline.KeyframeMath
+import com.xeno.videostudio.core.timeline.TimelineClip
+
+private val TEXT_COLORS = listOf(
+    "White" to 0xFFFFFFFFL, "Black" to 0xFF000000L, "Yellow" to 0xFFFFD60AL,
+    "Red" to 0xFFFF3B30L, "Green" to 0xFF34C759L, "Blue" to 0xFF0A84FFL,
+    "Orange" to 0xFFFF9500L, "Pink" to 0xFFFF2D92L
+)
+
+private val BG_COLORS = listOf(
+    "None" to 0L, "Black" to 0xCC000000L, "White" to 0xFFFFFFFFL,
+    "Yellow" to 0xFFFFD60AL, "Red" to 0xFFFF3B30L, "Blue" to 0xFF0A84FFL
+)
+
+// Edit panel for text and image overlays. Use key(clip.id) around it.
+// Size / position / rotation / opacity are keyframe-aware: with keyframes, changing a value at
+// the playhead sets a keyframe there; without keyframes it changes the static value.
+@Composable
+fun OverlayPanel(
+    clip: TimelineClip,
+    isImage: Boolean,
+    playheadMs: Long,
+    onEdit: ((TimelineClip) -> TimelineClip) -> Unit,
+    onLive: ((TimelineClip) -> TimelineClip) -> Unit,
+    onLiveDone: () -> Unit
+) {
+    var tab by remember { mutableIntStateOf(0) }
+    val tabs = if (isImage) {
+        listOf("Size", "Pos", "Anim", "Opacity", "Keys")
+    } else {
+        listOf("Text", "Font", "Color", "Bg", "Size", "Pos", "Anim", "Opacity", "Keys")
+    }
+    val current = tabs[tab.coerceIn(0, tabs.lastIndex)]
+    val t = (playheadMs - clip.startMs).coerceIn(0L, clip.durationMs)
+    val eff = KeyframeMath.effective(clip, t)
+
+    DisposableEffect(Unit) {
+        onDispose { onLiveDone() }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+    ) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            tabs.forEachIndexed { i, name -> Choice(name, name == current) { tab = i } }
+        }
+
+        when (current) {
+            "Text" -> {
+                var text by remember { mutableStateOf(clip.text) }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { v ->
+                        text = v
+                        onLive { c -> c.copy(text = v) }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onLiveDone() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                )
+            }
+            "Size" -> SliderRow(
+                label = "Size",
+                value = eff.scale,
+                range = if (isImage) 0.05f..1f else 0.02f..0.2f,
+                onChange = { v -> onLive { c -> KeyframeMath.setProp(c, t) { k -> k.copy(scale = v) } } },
+                onDone = onLiveDone
+            ) {
+                Choice("Rot ${eff.rotation.toInt()}°", false) {
+                    onEdit { c ->
+                        KeyframeMath.setProp(c, t) { k -> k.copy(rotation = (k.rotation + 15f) % 360f) }
+                    }
+                }
+            }
+            "Pos" -> Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("X", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Slider(
+                    value = eff.posX.coerceIn(0f, 1f),
+                    onValueChange = { v ->
+                        onLive { c -> KeyframeMath.setProp(c, t) { k -> k.copy(posX = v) } }
+                    },
+                    onValueChangeFinished = onLiveDone,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
+                )
+                Text("Y", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Slider(
+                    value = eff.posY.coerceIn(0f, 1f),
+                    onValueChange = { v ->
+                        onLive { c -> KeyframeMath.setProp(c, t) { k -> k.copy(posY = v) } }
+                    },
+                    onValueChangeFinished = onLiveDone,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 8.dp)
+                )
+            }
+            "Opacity" -> SliderRow(
+                label = "Opacity",
+                value = eff.opacity,
+                range = 0.1f..1f,
+                onChange = { v ->
+                    onLive { c -> KeyframeMath.setProp(c, t) { k -> k.copy(opacity = v) } }
+                },
+                onDone = onLiveDone
+            ) {}
+            else -> Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                when (current) {
+                    "Font" -> OverlayRenderer.FONTS.forEach { (key, label) ->
+                        Choice(label, clip.font == key) { onEdit { c -> c.copy(font = key) } }
+                    }
+                    "Color" -> TEXT_COLORS.forEach { (label, value) ->
+                        Choice(label, clip.textColor == value) { onEdit { c -> c.copy(textColor = value) } }
+                    }
+                    "Bg" -> BG_COLORS.forEach { (label, value) ->
+                        Choice(label, clip.bgColor == value) { onEdit { c -> c.copy(bgColor = value) } }
+                    }
+                    "Anim" -> OverlayAnim.NAMES.forEach { name ->
+                        Choice(name, clip.anim == name) { onEdit { c -> c.copy(anim = name) } }
+                    }
+                    "Keys" -> {
+                        Choice("Key +", false) { onEdit { c -> KeyframeMath.addKey(c, t) } }
+                        Choice("Key -", false) { onEdit { c -> KeyframeMath.removeKey(c, t) } }
+                        Choice("Clear", false) { onEdit { c -> KeyframeMath.clearKeys(c) } }
+                        Text(
+                            text = "${clip.keyframes.size} keys at " +
+                                clip.keyframes.joinToString { "%.1fs".format(it.tMs / 1000f) },
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SliderRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+    onDone: () -> Unit,
+    extra: @Composable () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            onValueChangeFinished = onDone,
+            valueRange = range,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp)
+        )
+        extra()
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/feature/editor/TimelineView.kt ===
+package com.xeno.videostudio.feature.editor
+
+import android.net.Uri
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.decode.VideoFrameDecoder
+import coil.request.ImageRequest
+import coil.request.videoFrameMillis
+import com.xeno.videostudio.core.timeline.KIND_AUDIO
+import com.xeno.videostudio.core.timeline.KIND_IMAGE
+import com.xeno.videostudio.core.timeline.KIND_TEXT
+import com.xeno.videostudio.core.timeline.KIND_VIDEO
+import com.xeno.videostudio.core.timeline.TimelineClip
+import com.xeno.videostudio.core.timeline.TimelineOps
+import com.xeno.videostudio.core.timeline.TimelineState
+import kotlin.math.roundToInt
+
+private enum class Zone { LEFT, RIGHT, BODY }
+
+private class Hit(val trackIndex: Int, val clip: TimelineClip, val zone: Zone)
+
+private class Geometry(
+    val halfPx: Float,
+    val pxPerMs: Float,
+    val rulerPx: Float,
+    val trackPx: Float,
+    val handlePx: Float,
+    val snapMs: Long
+)
+
+private fun hit(state: TimelineState, p: Offset, g: Geometry): Hit? {
+    if (p.y < g.rulerPx) return null
+    val ti = ((p.y - g.rulerPx) / g.trackPx).toInt()
+    val track = state.tracks.getOrNull(ti) ?: return null
+    val t = (p.x - g.halfPx) / g.pxPerMs
+    val clip = track.clips.firstOrNull { t >= it.startMs && t < it.endMs } ?: return null
+    val widthPx = clip.durationMs * g.pxPerMs
+    val edge = minOf(g.handlePx, widthPx / 3f)
+    val fromLeft = (t - clip.startMs) * g.pxPerMs
+    val zone = when {
+        fromLeft <= edge -> Zone.LEFT
+        widthPx - fromLeft <= edge -> Zone.RIGHT
+        else -> Zone.BODY
+    }
+    return Hit(ti, clip, zone)
+}
+
+private fun formatRuler(sec: Int): String = "%d:%02d".format(sec / 60, sec % 60)
+
+@Composable
+fun TimelineView(
+    state: TimelineState,
+    positionProvider: () -> Long,
+    selectedId: String?,
+    dpPerSec: Float,
+    onZoom: (Float) -> Unit,
+    onSeek: (Long) -> Unit,
+    onSelect: (String?) -> Unit,
+    onGestureBegin: () -> Unit,
+    onLiveEdit: ((TimelineState) -> TimelineState) -> Unit,
+    onGestureEnd: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val trackHeight = 52.dp
+    val rulerHeight = 24.dp
+    val pxPerMs = with(density) { (dpPerSec / 1000f).dp.toPx() }
+
+    val scroll = rememberScrollState()
+    val vScroll = rememberScrollState()
+    val programmatic = remember { booleanArrayOf(false) }
+
+    val stateNow = rememberUpdatedState(state)
+    val selectedNow = rememberUpdatedState(selectedId)
+    val onZoomNow = rememberUpdatedState(onZoom)
+    val onSeekNow = rememberUpdatedState(onSeek)
+    val onSelectNow = rememberUpdatedState(onSelect)
+    val onBeginNow = rememberUpdatedState(onGestureBegin)
+    val onLiveNow = rememberUpdatedState(onLiveEdit)
+    val onEndNow = rememberUpdatedState(onGestureEnd)
+    val positionNow = rememberUpdatedState(positionProvider)
+
+    // Playhead -> scroll position (follows playback, zoom and edits).
+    LaunchedEffect(scroll, pxPerMs) {
+        snapshotFlow { positionNow.value.invoke() to scroll.maxValue }.collect { (pos, maxV) ->
+            if (!scroll.isScrollInProgress) {
+                val target = (pos * pxPerMs).roundToInt().coerceIn(0, maxV)
+                if (target != scroll.value) {
+                    programmatic[0] = true
+                    try {
+                        scroll.scrollTo(target)
+                    } finally {
+                        programmatic[0] = false
+                    }
+                }
+            }
+        }
+    }
+
+    // User scrolling -> seek.
+    LaunchedEffect(scroll, pxPerMs) {
+        snapshotFlow { scroll.value }.collect { v ->
+            if (pxPerMs > 0f && scroll.isScrollInProgress && !programmatic[0]) {
+                onSeekNow.value.invoke((v / pxPerMs).toLong())
+            }
+        }
+    }
+
+    val paint = remember {
+        android.graphics.Paint().apply {
+            color = 0xFFB0B0C8.toInt()
+            textSize = with(density) { 10.sp.toPx() }
+            isAntiAlias = true
+        }
+    }
+    val stepSec = remember(dpPerSec) {
+        listOf(1, 2, 5, 10, 15, 30, 60, 120, 300, 600).firstOrNull { it * dpPerSec >= 56f } ?: 1200
+    }
+
+    BoxWithConstraints(
+        modifier = modifier.pointerInput(Unit) {
+            // Pinch to zoom: only reacts when two fingers are down.
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.count { it.pressed } >= 2) {
+                        val zoom = event.calculateZoom()
+                        if (zoom != 1f) {
+                            onZoomNow.value.invoke(zoom)
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
+                } while (event.changes.any { it.pressed })
+            }
+        }
+    ) {
+        val halfWidth = maxWidth / 2
+        val halfPx = with(density) { halfWidth.toPx() }
+        val rulerPx = with(density) { rulerHeight.toPx() }
+        val trackPx = with(density) { trackHeight.toPx() }
+        val handlePx = with(density) { 28.dp.toPx() }
+        val snapMs = if (pxPerMs > 0f) (with(density) { 10.dp.toPx() } / pxPerMs).toLong() else 0L
+        val geometry = rememberUpdatedState(
+            Geometry(halfPx, pxPerMs, rulerPx, trackPx, handlePx, snapMs)
+        )
+        val dpPerMs = dpPerSec / 1000f
+        val contentWidth = halfWidth * 2 + (state.totalDurationMs * dpPerMs).dp
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(vScroll)
+                .horizontalScroll(scroll)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(contentWidth)
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            val h = hit(stateNow.value, offset, geometry.value)
+                            onSelectNow.value.invoke(h?.clip?.id)
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val h = hit(stateNow.value, down.position, geometry.value)
+                                ?: return@awaitEachGesture
+                            if (h.clip.id != selectedNow.value) return@awaitEachGesture
+                            val first = awaitTouchSlopOrCancellation(down.id) { change, _ ->
+                                change.consume()
+                            } ?: return@awaitEachGesture
+
+                            onBeginNow.value.invoke()
+                            val id = h.clip.id
+                            val startMs = h.clip.startMs
+                            val startTrack = h.trackIndex
+                            val lastTrack = stateNow.value.tracks.lastIndex
+
+                            fun update(pos: Offset) {
+                                val g = geometry.value
+                                if (g.pxPerMs <= 0f) return
+                                val dMs = ((pos.x - down.position.x) / g.pxPerMs).toLong()
+                                val dTracks = ((pos.y - down.position.y) / g.trackPx).roundToInt()
+                                when (h.zone) {
+                                    Zone.LEFT -> onLiveNow.value.invoke { base ->
+                                        TimelineOps.trimStart(base, id, dMs)
+                                    }
+                                    Zone.RIGHT -> onLiveNow.value.invoke { base ->
+                                        TimelineOps.trimEnd(base, id, dMs)
+                                    }
+                                    Zone.BODY -> {
+                                        val target = (startTrack + dTracks).coerceIn(0, lastTrack)
+                                        onLiveNow.value.invoke { base ->
+                                            val desired = TimelineOps.snapStart(
+                                                base, id, startMs + dMs, g.snapMs
+                                            )
+                                            TimelineOps.move(base, id, desired, target)
+                                        }
+                                    }
+                                }
+                            }
+
+                            update(first.position)
+                            drag(first.id) { change ->
+                                change.consume()
+                                update(change.position)
+                            }
+                            onEndNow.value.invoke()
+                        }
+                    }
+            ) {
+                Column {
+                    Canvas(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(rulerHeight)
+                    ) {
+                        val maxSec = (state.totalDurationMs / 1000).toInt() + stepSec
+                        var s = 0
+                        while (s <= maxSec) {
+                            val x = halfPx + s * 1000f * pxPerMs
+                            drawLine(
+                                Color(0xFF6E6E9A),
+                                Offset(x, size.height - 8.dp.toPx()),
+                                Offset(x, size.height),
+                                1.dp.toPx()
+                            )
+                            drawContext.canvas.nativeCanvas.drawText(
+                                formatRuler(s),
+                                x + 3.dp.toPx(),
+                                size.height - 10.dp.toPx(),
+                                paint
+                            )
+                            s += stepSec
+                        }
+                    }
+
+                    state.tracks.forEachIndexed { index, track ->
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(trackHeight)
+                                .background(
+                                    if (index == 0) Color(0x14FFFFFF) else Color(0x0AFFFFFF)
+                                )
+                        ) {
+                            track.clips.forEach { clip ->
+                                key(clip.id) {
+                                    ClipBlock(
+                                        clip = clip,
+                                        selected = clip.id == selectedId,
+                                        main = index == 0,
+                                        kind = track.kind,
+                                        dpPerMs = dpPerMs,
+                                        halfWidth = halfWidth
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fixed playhead in the centre.
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .width(2.dp)
+                .fillMaxHeight()
+                .background(Color.White)
+        )
+    }
+}
+
+@Composable
+private fun ClipBlock(
+    clip: TimelineClip,
+    selected: Boolean,
+    main: Boolean,
+    kind: String,
+    dpPerMs: Float,
+    halfWidth: Dp
+) {
+    val context = LocalContext.current
+    val frameSec = clip.inMs / 1000
+    val showThumb = kind == KIND_VIDEO || kind == KIND_IMAGE
+    val request = remember(clip.uri, frameSec, kind) {
+        if (!showThumb) {
+            null
+        } else {
+            val builder = ImageRequest.Builder(context).data(Uri.parse(clip.uri))
+            if (kind == KIND_VIDEO) {
+                builder.videoFrameMillis(frameSec * 1000).decoderFactory(VideoFrameDecoder.Factory())
+            }
+            builder.build()
+        }
+    }
+    val shape = RoundedCornerShape(6.dp)
+    val color = when (kind) {
+        KIND_AUDIO -> Color(0xFF1F8A5B)
+        KIND_TEXT -> Color(0xFFB8741A)
+        KIND_IMAGE -> Color(0xFF8A2F7A)
+        else -> if (main) Color(0xFF4C3FB0) else Color(0xFF1F6FB5)
+    }
+    val label = if (kind == KIND_TEXT) clip.text else clip.name
+
+    Box(
+        modifier = Modifier
+            .offset(x = halfWidth + (clip.startMs * dpPerMs).dp)
+            .width(maxOf(clip.durationMs * dpPerMs, 4f).dp)
+            .fillMaxHeight()
+            .padding(vertical = 2.dp)
+            .clip(shape)
+            .background(color)
+            .then(if (selected) Modifier.border(2.dp, Color.White, shape) else Modifier)
+    ) {
+        if (request != null) {
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .aspectRatio(1f)
+            )
+        }
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .background(Color(0x99000000))
+                .padding(horizontal = 4.dp)
+        )
+        if (selected) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .width(10.dp)
+                    .fillMaxHeight()
+                    .background(Color.White)
+            )
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(10.dp)
+                    .fillMaxHeight()
+                    .background(Color.White)
+            )
+        }
+    }
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/feature/home/HomeScreen.kt ===
+package com.xeno.videostudio.feature.home
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.xeno.videostudio.core.database.ProjectEntity
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun HomeScreen(onOpen: (String) -> Unit, vm: HomeViewModel = viewModel()) {
+    val projects by vm.projects.collectAsStateWithLifecycle()
+    var showCreate by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<ProjectEntity?>(null) }
+    var deleteTarget by remember { mutableStateOf<ProjectEntity?>(null) }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showCreate = true },
+                containerColor = MaterialTheme.colorScheme.primary
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "New project")
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp)
+        ) {
+            Text(
+                text = "XENO VIDEO STUDIO",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(top = 24.dp, bottom = 4.dp)
+            )
+            Text(
+                text = "Recent projects",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 16.dp)
+            )
+
+            if (projects.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "No projects yet.\nTap + to create one.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(projects, key = { it.id }) { project ->
+                        ProjectCard(
+                            project = project,
+                            onClick = { onOpen(project.id) },
+                            onRename = { renameTarget = project },
+                            onDuplicate = { vm.duplicate(project.id) },
+                            onDelete = { deleteTarget = project }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreate) {
+        NameDialog(
+            title = "New project",
+            initial = "",
+            confirmLabel = "Create",
+            onConfirm = { vm.create(it); showCreate = false },
+            onDismiss = { showCreate = false }
+        )
+    }
+
+    renameTarget?.let { target ->
+        NameDialog(
+            title = "Rename project",
+            initial = target.name,
+            confirmLabel = "Save",
+            onConfirm = { vm.rename(target.id, it); renameTarget = null },
+            onDismiss = { renameTarget = null }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete project?") },
+            text = { Text("\"${target.name}\" will be deleted permanently.") },
+            confirmButton = {
+                TextButton(onClick = { vm.delete(target.id); deleteTarget = null }) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ProjectCard(
+    project: ProjectEntity,
+    onClick: () -> Unit,
+    onRename: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val dateText = remember(project.updatedAt) {
+        SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(project.updatedAt))
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Filled.Movie,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 16.dp)
+            ) {
+                Text(
+                    text = project.name,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "${project.canvasRatio}  •  $dateText",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "Menu")
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        onClick = { menuOpen = false; onRename() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Duplicate") },
+                        onClick = { menuOpen = false; onDuplicate() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete") },
+                        onClick = { menuOpen = false; onDelete() }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NameDialog(
+    title: String,
+    initial: String,
+    confirmLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                label = { Text("Project name") }
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(text) }) { Text(confirmLabel) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+=== FILE: app/src/main/java/com/xeno/videostudio/feature/home/HomeViewModel.kt ===
+package com.xeno.videostudio.feature.home
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.xeno.videostudio.XenoApp
+import com.xeno.videostudio.core.database.ProjectEntity
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class HomeViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val repo = (app as XenoApp).projectRepository
+
+    val projects: StateFlow<List<ProjectEntity>> = repo.projects.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        emptyList()
+    )
+
+    fun create(name: String) {
+        viewModelScope.launch { repo.create(name) }
+    }
+
+    fun rename(id: String, name: String) {
+        viewModelScope.launch { repo.rename(id, name) }
+    }
+
+    fun duplicate(id: String) {
+        viewModelScope.launch { repo.duplicate(id) }
+    }
+
+    fun delete(id: String) {
+        viewModelScope.launch { repo.delete(id) }
+    }
+}
+=== FILE: app/src/test/java/com/xeno/videostudio/ClipEditTest.kt ===
+package com.xeno.videostudio
+
+import com.xeno.videostudio.core.media.TimelineJson
+import com.xeno.videostudio.core.timeline.CropMath
+import com.xeno.videostudio.core.timeline.MAIN_TRACK_ID
+import com.xeno.videostudio.core.timeline.TimelineClip
+import com.xeno.videostudio.core.timeline.TimelineOps
+import com.xeno.videostudio.core.timeline.TimelineState
+import com.xeno.videostudio.core.timeline.TimelineTrack
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ClipEditTest {
+
+    private fun clip(id: String, start: Long = 0L, duration: Long = 10_000L) =
+        TimelineClip(id, "content://$id", id, duration, 0L, duration, start)
+
+    private fun mainWith(vararg clips: TimelineClip) =
+        TimelineState(listOf(TimelineTrack(MAIN_TRACK_ID, clips.toList())))
+
+    @Test
+    fun doubleSpeedHalvesDurationAndRipples() {
+        val s = TimelineOps.setSpeed(mainWith(clip("a", 0L), clip("b", 10_000L)), "a", 2f)
+        assertEquals(5_000L, s.findClip("a")!!.durationMs)
+        assertEquals(5_000L, s.findClip("b")!!.startMs)
+        assertEquals(15_000L, s.totalDurationMs)
+    }
+
+    @Test
+    fun splitAtDoubleSpeedKeepsSourceContinuous() {
+        val s = TimelineOps.split(mainWith(clip("a").copy(speed = 2f)), "a", 2_000L, "b")
+        val a = s.findClip("a")!!
+        val b = s.findClip("b")!!
+        assertEquals(2_000L, a.durationMs)
+        assertEquals(4_000L, a.outMs)
+        assertEquals(4_000L, b.inMs)
+        assertEquals(3_000L, b.durationMs)
+        assertEquals(2_000L, b.startMs)
+    }
+
+    @Test
+    fun trimEndAtDoubleSpeedWorksInTimelineTime() {
+        val s = TimelineOps.trimEnd(mainWith(clip("a").copy(speed = 2f)), "a", -1_000L)
+        assertEquals(4_000L, s.findClip("a")!!.durationMs)
+        assertEquals(8_000L, s.findClip("a")!!.outMs)
+    }
+
+    @Test
+    fun slowingDownOnFreeTrackIsRejectedIfItWouldOverlap() {
+        val s = TimelineState(
+            listOf(
+                TimelineTrack(MAIN_TRACK_ID),
+                TimelineTrack("t2", listOf(clip("x", 0L, 5_000L), clip("y", 6_000L, 5_000L)))
+            )
+        )
+        assertEquals(s, TimelineOps.setSpeed(s, "x", 0.5f))
+    }
+
+    @Test
+    fun effectsSurviveJsonRoundTrip() {
+        val c = clip("a").copy(
+            width = 1920, height = 1080, rotation = 90, flipH = true,
+            speed = 1.5f, volume = 0.5f, cropAspect = "9:16"
+        )
+        val s = mainWith(c)
+        assertEquals(s, TimelineJson.parse(TimelineJson.toJson(s)))
+    }
+
+    @Test
+    fun oldVersion2ClipGetsDefaults() {
+        val json = """{"version":2,"tracks":[{"id":"main","clips":[{"id":"a","uri":"content://a","name":"a","source":5000,"in":0,"out":5000,"start":0}]}]}"""
+        val c = TimelineJson.parse(json).findClip("a")!!
+        assertEquals(1f, c.speed, 0.0001f)
+        assertEquals(1f, c.volume, 0.0001f)
+        assertEquals(0, c.rotation)
+        assertEquals("", c.cropAspect)
+    }
+
+    @Test
+    fun squareCropOfLandscapeKeepsCentreWidth() {
+        val b = CropMath.bounds(1920, 1080, "1:1")!!
+        assertEquals(-0.5625, b.left, 0.0001)
+        assertEquals(0.5625, b.right, 0.0001)
+        assertEquals(-1.0, b.bottom, 0.0001)
+        assertEquals(1.0, b.top, 0.0001)
+    }
+
+    @Test
+    fun squareCropOfPortraitKeepsCentreHeight() {
+        val b = CropMath.bounds(1080, 1920, "1:1")!!
+        assertEquals(-1.0, b.left, 0.0001)
+        assertEquals(-0.5625, b.bottom, 0.0001)
+        assertEquals(0.5625, b.top, 0.0001)
+    }
+
+    @Test
+    fun noCropWhenAspectOrSizeMissing() {
+        assertNull(CropMath.bounds(1920, 1080, ""))
+        assertNull(CropMath.bounds(0, 0, "1:1"))
+    }
+}
+=== FILE: app/src/test/java/com/xeno/videostudio/Phase3Test.kt ===
+package com.xeno.videostudio
+
+import com.xeno.videostudio.core.export.SilenceWav
+import com.xeno.videostudio.core.media.TimelineJson
+import com.xeno.videostudio.core.timeline.KIND_AUDIO
+import com.xeno.videostudio.core.timeline.MAIN_TRACK_ID
+import com.xeno.videostudio.core.timeline.TimelineClip
+import com.xeno.videostudio.core.timeline.TimelineOps
+import com.xeno.videostudio.core.timeline.TimelineState
+import com.xeno.videostudio.core.timeline.TimelineTrack
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.io.File
+
+class Phase3Test {
+
+    private fun clip(id: String, start: Long = 0L, duration: Long = 10_000L) =
+        TimelineClip(id, "content://$id", id, duration, 0L, duration, start)
+
+    private fun mainWith(vararg clips: TimelineClip) =
+        TimelineState(listOf(TimelineTrack(MAIN_TRACK_ID, clips.toList())))
+
+    @Test
+    fun audioClipGetsItsOwnAudioTrack() {
+        val s = TimelineOps.addAudio(mainWith(clip("v")), clip("m", duration = 5_000L), 3_000L, "a1")
+        assertEquals(2, s.tracks.size)
+        assertEquals(KIND_AUDIO, s.tracks[1].kind)
+        assertEquals(3_000L, s.findClip("m")!!.startMs)
+        assertEquals(1, s.audioClips.size)
+    }
+
+    @Test
+    fun secondAudioClipNeverOverlapsTheFirst() {
+        var s = TimelineOps.addAudio(mainWith(clip("v")), clip("m1", duration = 10_000L), 0L, "a1")
+        s = TimelineOps.addAudio(s, clip("m2", duration = 5_000L), 0L, "a2")
+        assertEquals(2, s.tracks.size)
+        assertEquals(10_000L, s.findClip("m2")!!.startMs)
+    }
+
+    @Test
+    fun videoClipCannotMoveOntoAnAudioTrack() {
+        val base = TimelineState(
+            listOf(
+                TimelineTrack(MAIN_TRACK_ID, listOf(clip("v"))),
+                TimelineTrack("a1", emptyList(), KIND_AUDIO)
+            )
+        )
+        val moved = TimelineOps.move(base, "v", 0L, 1)
+        assertEquals(1, moved.tracks[0].clips.size)
+        assertEquals(0, moved.tracks[1].clips.size)
+    }
+
+    @Test
+    fun trackKindSurvivesJson() {
+        val s = TimelineOps.addAudio(mainWith(clip("v")), clip("m"), 0L, "a1")
+        val back = TimelineJson.parse(TimelineJson.toJson(s))
+        assertEquals(s, back)
+        assertEquals(KIND_AUDIO, back.tracks[1].kind)
+    }
+
+    @Test
+    fun rotationAndFlipEditsKeepDuration() {
+        val s = TimelineOps.update(mainWith(clip("a")), "a") { it.copy(rotation = 90, flipH = true) }
+        assertEquals(90, s.findClip("a")!!.rotation)
+        assertEquals(10_000L, s.totalDurationMs)
+    }
+
+    @Test
+    fun silenceWavHasCorrectSize() {
+        val f = File.createTempFile("gap", ".wav")
+        try {
+            SilenceWav.write(f, 1_000L)
+            assertEquals(SilenceWav.HEADER_BYTES + 32_000L, f.length())
+        } finally {
+            f.delete()
+        }
+    }
+}
+=== FILE: app/src/test/java/com/xeno/videostudio/Phase4Test.kt ===
+package com.xeno.videostudio
+
+import com.xeno.videostudio.core.media.TimelineJson
+import com.xeno.videostudio.core.rendering.OverlayAnim
+import com.xeno.videostudio.core.timeline.CanvasMath
+import com.xeno.videostudio.core.timeline.KIND_AUDIO
+import com.xeno.videostudio.core.timeline.KIND_IMAGE
+import com.xeno.videostudio.core.timeline.KIND_TEXT
+import com.xeno.videostudio.core.timeline.MAIN_TRACK_ID
+import com.xeno.videostudio.core.timeline.TimelineClip
+import com.xeno.videostudio.core.timeline.TimelineOps
+import com.xeno.videostudio.core.timeline.TimelineState
+import com.xeno.videostudio.core.timeline.TimelineTrack
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class Phase4Test {
+
+    private fun video(id: String, w: Int = 1920, h: Int = 1080) =
+        TimelineClip(id, "content://$id", id, 10_000L, 0L, 10_000L, 0L, width = w, height = h)
+
+    private fun overlay(id: String, start: Long, duration: Long = 3_000L) =
+        TimelineClip(id, "", id, 3_600_000L, 0L, duration, start, text = "hi")
+
+    private fun main(vararg c: TimelineClip) =
+        TimelineState(listOf(TimelineTrack(MAIN_TRACK_ID, c.toList())))
+
+    @Test
+    fun autoCanvasFollowsFirstClip() {
+        assertEquals(16.0 / 9.0, CanvasMath.ratio(main(video("a"))), 0.0001)
+        assertEquals(1080.0 / 1920.0, CanvasMath.ratio(main(video("a", 1080, 1920))), 0.0001)
+    }
+
+    @Test
+    fun autoCanvasRespectsRotationAndCrop() {
+        val rotated = video("a").copy(rotation = 90)
+        assertEquals(9.0 / 16.0, CanvasMath.ratio(main(rotated)), 0.0001)
+        val cropped = video("a").copy(cropAspect = "1:1")
+        assertEquals(1.0, CanvasMath.ratio(main(cropped)), 0.0001)
+    }
+
+    @Test
+    fun chosenCanvasWinsAndIsClamped() {
+        assertEquals(1.0, CanvasMath.ratio(main(video("a")).copy(canvasRatio = "1:1")), 0.0001)
+        assertEquals(4.0, CanvasMath.ratio(main(video("a")).copy(canvasRatio = "100:1")), 0.0001)
+    }
+
+    @Test
+    fun outputSizeIsEvenAndKeepsRatio() {
+        assertEquals(1280 to 720, CanvasMath.outputSize(16.0 / 9.0, 720))
+        assertEquals(720 to 1280, CanvasMath.outputSize(9.0 / 16.0, 720))
+        assertEquals(720 to 720, CanvasMath.outputSize(1.0, 720))
+        assertEquals(720 to 900, CanvasMath.outputSize(4.0 / 5.0, 720))
+    }
+
+    @Test
+    fun overlappingTextClipsUseSeparateLanes() {
+        var s = main(video("v"))
+        s = TimelineOps.addToLane(s, overlay("t1", 0L), KIND_TEXT, 0L, "lane1")
+        s = TimelineOps.addToLane(s, overlay("t2", 0L), KIND_TEXT, 1_000L, "lane2")
+        s = TimelineOps.addToLane(s, overlay("t3", 0L), KIND_TEXT, 5_000L, "lane3")
+        val lanes = s.tracks.filter { it.kind == KIND_TEXT }
+        assertEquals(2, lanes.size)
+        assertEquals(2, lanes[0].clips.size)
+        assertEquals(1, lanes[1].clips.size)
+        assertEquals(1_000L, s.findClip("t2")!!.startMs)
+    }
+
+    @Test
+    fun textClipCannotMoveToAnImageTrack() {
+        var s = main(video("v"))
+        s = TimelineOps.addToLane(s, overlay("t1", 0L), KIND_TEXT, 0L, "lane1")
+        s = TimelineOps.addToLane(s, overlay("i1", 0L), KIND_IMAGE, 0L, "lane2")
+        val moved = TimelineOps.move(s, "t1", 500L, 2)
+        assertEquals("t1", moved.tracks[1].clips.first().id)
+    }
+
+    @Test
+    fun overlayItemsKnowWhichAreImages() {
+        var s = main(video("v"))
+        s = TimelineOps.addToLane(s, overlay("t1", 0L), KIND_TEXT, 0L, "l1")
+        s = TimelineOps.addToLane(s, overlay("i1", 0L), KIND_IMAGE, 0L, "l2")
+        val items = s.overlayItems
+        assertEquals(2, items.size)
+        assertTrue(items.first { it.clip.id == "i1" }.isImage)
+        assertTrue(!items.first { it.clip.id == "t1" }.isImage)
+        assertEquals(KIND_AUDIO, TimelineOps.addAudio(s, video("m"), 0L, "a").kindOf("m"))
+    }
+
+    @Test
+    fun overlayFieldsAndCanvasSurviveJson() {
+        val t = overlay("t1", 1_000L).copy(
+            text = "Hello", textColor = 0xFFFFD60AL, bgColor = 0xCC000000L, font = "serif",
+            anim = "pop", posX = 0.25f, posY = 0.8f, scale = 0.07f, opacity = 0.5f,
+            rotation = 15, subtitle = true
+        )
+        var s = main(video("v")).copy(canvasRatio = "9:16")
+        s = TimelineOps.addToLane(s, t, KIND_TEXT, 1_000L, "lane")
+        assertEquals(s, TimelineJson.parse(TimelineJson.toJson(s)))
+    }
+
+    @Test
+    fun oldProjectWithoutOverlayFieldsStillLoads() {
+        val json = """{"version":2,"tracks":[{"id":"main","kind":"video","clips":[{"id":"a","uri":"content://a","name":"a","source":5000,"in":0,"out":5000,"start":0}]}]}"""
+        val s = TimelineJson.parse(json)
+        assertEquals("", s.canvasRatio)
+        assertEquals("sans", s.findClip("a")!!.font)
+        assertEquals(0.5f, s.findClip("a")!!.posX, 0.0001f)
+    }
+
+    @Test
+    fun animationsHideOutsideTheClipAndFadeIn() {
+        val c = overlay("t", 1_000L, 3_000L).copy(anim = "fade")
+        assertNull(OverlayAnim.at(c, 999L))
+        assertNull(OverlayAnim.at(c, 4_000L))
+        assertEquals(0f, OverlayAnim.at(c, 1_000L)!!.alpha, 0.0001f)
+        assertEquals(1f, OverlayAnim.at(c, 2_500L)!!.alpha, 0.0001f)
+    }
+
+    @Test
+    fun popGrowsAndOpacityScalesAlpha() {
+        val c = overlay("t", 0L).copy(anim = "pop", opacity = 0.5f)
+        val start = OverlayAnim.at(c, 0L)!!
+        val later = OverlayAnim.at(c, 1_000L)!!
+        assertEquals(0.6f, start.scale, 0.0001f)
+        assertEquals(1f, later.scale, 0.0001f)
+        assertEquals(0.5f, later.alpha, 0.0001f)
+        assertNotNull(OverlayAnim.at(c, 2_999L))
+    }
+}
+=== FILE: app/src/test/java/com/xeno/videostudio/Phase5Test.kt ===
+package com.xeno.videostudio
+
+import com.xeno.videostudio.core.media.TimelineJson
+import com.xeno.videostudio.core.rendering.ColorMath
+import com.xeno.videostudio.core.rendering.OverlayAnim
+import com.xeno.videostudio.core.timeline.KIND_TEXT
+import com.xeno.videostudio.core.timeline.Keyframe
+import com.xeno.videostudio.core.timeline.KeyframeMath
+import com.xeno.videostudio.core.timeline.MAIN_TRACK_ID
+import com.xeno.videostudio.core.timeline.TimelineClip
+import com.xeno.videostudio.core.timeline.TimelineOps
+import com.xeno.videostudio.core.timeline.TimelineState
+import com.xeno.videostudio.core.timeline.TimelineTrack
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class Phase5Test {
+
+    private fun clip(duration: Long = 4_000L) =
+        TimelineClip("c", "content://c", "c", 60_000L, 0L, duration, 0L, text = "hi")
+
+    private fun kf(t: Long, x: Float, y: Float = 0.5f, s: Float = 0.1f, r: Float = 0f, o: Float = 1f) =
+        Keyframe(t, x, y, s, r, o)
+
+    @Test
+    fun noColourChangeMeansNoMatrix() {
+        assertNull(ColorMath.matrix(clip()))
+        assertNull(ColorMath.matrix(clip().copy(filter = "blur")))
+        assertNull(ColorMath.matrix(clip().copy(filter = "vignette")))
+    }
+
+    @Test
+    fun blackAndWhiteMakesChannelsEqual() {
+        val m = ColorMath.matrix(clip().copy(filter = "bw"))!!
+        val out = ColorMath.apply(m, 0.8f, 0.2f, 0.4f)
+        assertEquals(out[0], out[1], 0.001f)
+        assertEquals(out[1], out[2], 0.001f)
+    }
+
+    @Test
+    fun brightnessAddsAnOffset() {
+        val m = ColorMath.matrix(clip().copy(brightness = 1f))!!
+        val out = ColorMath.apply(m, 0.2f, 0.2f, 0.2f)
+        assertEquals(0.5f, out[0], 0.001f)
+    }
+
+    @Test
+    fun contrastKeepsMidGrayAndSpreadsOthers() {
+        val m = ColorMath.matrix(clip().copy(contrast = 2f))!!
+        assertEquals(0.5f, ColorMath.apply(m, 0.5f, 0.5f, 0.5f)[0], 0.001f)
+        assertEquals(0.7f, ColorMath.apply(m, 0.6f, 0.6f, 0.6f)[0], 0.001f)
+    }
+
+    @Test
+    fun warmRaisesRedAndLowersBlue() {
+        val m = ColorMath.matrix(clip().copy(filter = "warm"))!!
+        val out = ColorMath.apply(m, 0.5f, 0.5f, 0.5f)
+        assert(out[0] > 0.5f && out[2] < 0.5f)
+    }
+
+    @Test
+    fun fadeMatrixBlendsTowardsBlackOrWhite() {
+        val toBlack = ColorMath.fadeMatrix(0.5f, 0f)
+        assertEquals(0.5f, ColorMath.apply(toBlack, 1f, 1f, 1f)[0], 0.001f)
+        val toWhite = ColorMath.fadeMatrix(0.5f, 1f)
+        assertEquals(0.5f, ColorMath.apply(toWhite, 0f, 0f, 0f)[0], 0.001f)
+        val untouched = ColorMath.fadeMatrix(1f, 0f)
+        assertEquals(0.3f, ColorMath.apply(untouched, 0.3f, 0.3f, 0.3f)[0], 0.001f)
+    }
+
+    @Test
+    fun keyframesInterpolateLinearly() {
+        val c = clip().copy(keyframes = listOf(kf(0, 0.2f), kf(1_000, 0.8f)))
+        assertEquals(0.5f, KeyframeMath.effective(c, 500).posX, 0.001f)
+        assertEquals(0.2f, KeyframeMath.effective(c, 0).posX, 0.001f)
+        assertEquals(0.8f, KeyframeMath.effective(c, 3_000).posX, 0.001f)
+    }
+
+    @Test
+    fun settingAValueWithoutKeysChangesTheStaticValue() {
+        val c = KeyframeMath.setProp(clip(), 500) { it.copy(posX = 0.9f) }
+        assertEquals(0.9f, c.posX, 0.001f)
+        assertEquals(0, c.keyframes.size)
+    }
+
+    @Test
+    fun settingAValueWithKeysCreatesOrUpdatesAKeyframe() {
+        var c = KeyframeMath.addKey(clip(), 0)
+        assertEquals(1, c.keyframes.size)
+        c = KeyframeMath.setProp(c, 2_000) { it.copy(posX = 0.9f) }
+        assertEquals(2, c.keyframes.size)
+        assertEquals(0.9f, c.keyframes[1].posX, 0.001f)
+        c = KeyframeMath.setProp(c, 2_020) { it.copy(posX = 0.7f) }
+        assertEquals(2, c.keyframes.size)
+        assertEquals(0.7f, c.keyframes[1].posX, 0.001f)
+    }
+
+    @Test
+    fun removingAndClearingKeys() {
+        var c = clip().copy(keyframes = listOf(kf(0, 0.2f), kf(1_000, 0.8f)))
+        c = KeyframeMath.removeKey(c, 1_100)
+        assertEquals(1, c.keyframes.size)
+        assertEquals(c, KeyframeMath.removeKey(c, 3_000))
+        c = KeyframeMath.clearKeys(c)
+        assertEquals(0, c.keyframes.size)
+        assertEquals(0.2f, c.posX, 0.001f)
+    }
+
+    @Test
+    fun overlayAnimationFollowsKeyframes() {
+        val c = clip().copy(keyframes = listOf(kf(0, 0.2f, o = 1f), kf(2_000, 0.8f, o = 0f)))
+        val a = OverlayAnim.at(c, 1_000)!!
+        assertEquals(0.5f, a.posX, 0.001f)
+        assertEquals(0.5f, a.alpha, 0.001f)
+    }
+
+    @Test
+    fun lookAndKeyframesSurviveJson() {
+        val c = clip().copy(
+            filter = "vintage", brightness = 0.25f, contrast = 1.25f, saturation = 0.5f,
+            temperature = -0.5f, transition = "slide",
+            keyframes = listOf(kf(0, 0.2f, r = 10f), kf(1_000, 0.8f, s = 0.2f, o = 0.5f))
+        )
+        val s = TimelineState(
+            listOf(
+                TimelineTrack(MAIN_TRACK_ID, emptyList()),
+                TimelineTrack("t", listOf(c), KIND_TEXT)
+            )
+        )
+        assertEquals(s, TimelineJson.parse(TimelineJson.toJson(s)))
+    }
+
+    @Test
+    fun oldClipsGetNeutralLookAndNoKeys() {
+        val json = """{"version":3,"tracks":[{"id":"main","kind":"video","clips":[{"id":"a","uri":"content://a","name":"a","source":5000,"in":0,"out":5000,"start":0}]}]}"""
+        val c = TimelineJson.parse(json).findClip("a")!!
+        assertEquals("none", c.filter)
+        assertEquals(1f, c.contrast, 0.0001f)
+        assertEquals("none", c.transition)
+        assertEquals(0, c.keyframes.size)
+        assertNotNull(TimelineOps.SPEEDS)
+    }
+}
+=== FILE: app/src/test/java/com/xeno/videostudio/TimelineOpsTest.kt ===
+package com.xeno.videostudio
+
+import com.xeno.videostudio.core.media.TimelineJson
+import com.xeno.videostudio.core.timeline.MAIN_TRACK_ID
+import com.xeno.videostudio.core.timeline.TimelineClip
+import com.xeno.videostudio.core.timeline.TimelineHistory
+import com.xeno.videostudio.core.timeline.TimelineOps
+import com.xeno.videostudio.core.timeline.TimelineState
+import com.xeno.videostudio.core.timeline.TimelineTrack
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class TimelineOpsTest {
+
+    private fun clip(id: String, start: Long = 0L, duration: Long = 10_000L) =
+        TimelineClip(id, "content://$id", id, duration, 0L, duration, start)
+
+    private fun mainWith(vararg clips: TimelineClip) =
+        TimelineState(listOf(TimelineTrack(MAIN_TRACK_ID, clips.toList())))
+
+    @Test
+    fun appendPlacesClipsBackToBack() {
+        var s = TimelineState()
+        s = TimelineOps.appendToMain(s, clip("a"))
+        s = TimelineOps.appendToMain(s, clip("b"))
+        assertEquals(0L, s.findClip("a")!!.startMs)
+        assertEquals(10_000L, s.findClip("b")!!.startMs)
+        assertEquals(20_000L, s.totalDurationMs)
+    }
+
+    @Test
+    fun splitCreatesTwoClipsKeepingTotalDuration() {
+        val s = TimelineOps.split(mainWith(clip("a")), "a", 4_000L, "b")
+        val a = s.findClip("a")!!
+        val b = s.findClip("b")!!
+        assertEquals(4_000L, a.durationMs)
+        assertEquals(6_000L, b.durationMs)
+        assertEquals(4_000L, b.startMs)
+        assertEquals(4_000L, b.inMs)
+        assertEquals(10_000L, s.totalDurationMs)
+    }
+
+    @Test
+    fun splitTooCloseToEdgeDoesNothing() {
+        val s = mainWith(clip("a"))
+        assertEquals(s, TimelineOps.split(s, "a", 100L, "b"))
+    }
+
+    @Test
+    fun trimStartShortensClipAndRipples() {
+        val s = TimelineOps.trimStart(mainWith(clip("a")), "a", 2_000L)
+        val a = s.findClip("a")!!
+        assertEquals(2_000L, a.inMs)
+        assertEquals(8_000L, a.durationMs)
+        assertEquals(0L, a.startMs)
+    }
+
+    @Test
+    fun trimEndCannotExceedSourceAndCanShorten() {
+        val s = mainWith(clip("a"))
+        assertEquals(s, TimelineOps.trimEnd(s, "a", 5_000L))
+        val shorter = TimelineOps.trimEnd(s, "a", -3_000L)
+        assertEquals(7_000L, shorter.findClip("a")!!.durationMs)
+    }
+
+    @Test
+    fun deleteRepacksMainTrack() {
+        val s = TimelineOps.delete(mainWith(clip("a", 0L), clip("b", 10_000L)), "a")
+        assertEquals(0L, s.findClip("b")!!.startMs)
+    }
+
+    @Test
+    fun moveOnMainTrackReorders() {
+        val s = TimelineOps.move(mainWith(clip("a", 0L), clip("b", 10_000L)), "a", 15_000L, 0)
+        assertEquals(0L, s.findClip("b")!!.startMs)
+        assertEquals(10_000L, s.findClip("a")!!.startMs)
+    }
+
+    @Test
+    fun moveOnFreeTrackNeverOverlaps() {
+        val s = TimelineState(
+            listOf(
+                TimelineTrack(MAIN_TRACK_ID),
+                TimelineTrack("t2", listOf(clip("x", 0L), clip("y", 20_000L)))
+            )
+        )
+        val moved = TimelineOps.move(s, "y", 5_000L, 1)
+        assertEquals(10_000L, moved.findClip("y")!!.startMs)
+    }
+
+    @Test
+    fun undoAndRedoWork() {
+        val h = TimelineHistory()
+        val s0 = TimelineState()
+        val s1 = TimelineOps.appendToMain(s0, clip("a"))
+        h.record(s0)
+        assertEquals(s0, h.undo(s1))
+        assertEquals(s1, h.redo(s0))
+        assertNull(h.redo(s1))
+    }
+
+    @Test
+    fun jsonRoundTripKeepsEverything() {
+        val s = TimelineOps.split(mainWith(clip("a")), "a", 4_000L, "b")
+        assertEquals(s, TimelineJson.parse(TimelineJson.toJson(s)))
+    }
+
+    @Test
+    fun oldProjectFormatIsMigrated() {
+        val old = """{"clips":[{"uri":"content://x","durationMs":5000,"name":"x.mp4"}]}"""
+        val s = TimelineJson.parse(old)
+        assertEquals(1, s.tracks[0].clips.size)
+        assertEquals(5_000L, s.totalDurationMs)
+    }
+}
