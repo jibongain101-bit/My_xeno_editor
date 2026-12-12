@@ -1,0 +1,99 @@
+
+name: Build APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Unpack xeno_all.txt
+        if: ${{ hashFiles('xeno_all.txt') != '' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+
+          text = open('xeno_all.txt', encoding='utf-8').read()
+          text = text.replace('\r\n', '\n')
+
+          parts = re.split(
+              r'^=== FILE: (.+?) ===\n',
+              text,
+              flags=re.M
+          )
+
+          count = 0
+
+          for i in range(1, len(parts), 2):
+              path = parts[i].strip()
+
+              if path.startswith('/') or '..' in path.split('/'):
+                  continue
+
+              folder = os.path.dirname(path)
+
+              if folder:
+                  os.makedirs(folder, exist_ok=True)
+
+              with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                  f.write(parts[i + 1])
+
+              count += 1
+
+          print('Unpacked:', count, 'files')
+          PY
+
+          rm xeno_all.txt
+
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "Unpack project files" || true
+          git push || true
+
+      - name: Unpack xeno.zip
+        if: ${{ hashFiles('xeno.zip') != '' }}
+        run: |
+          unzip -o xeno.zip
+          rm xeno.zip
+
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "Unpack project zip" || true
+          git push || true
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Run Unit Tests
+        run: gradle testDebugUnitTest --stacktrace
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: XENO-Editor-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
